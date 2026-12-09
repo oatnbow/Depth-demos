@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulfrich Window</title>
+<meta name="claude:search" content="A Pulfrich-effect 3D viewer: a scene that drifts sideways like the view from a train window looks like ordinary video, but appears in stereo depth when one eye looks through a dark lens. Includes an endless parallax landscape and a mode that turns a photo plus depth map into a looping dolly shot. Related to Pulfrich pendulum demos and one-lens 3D TV broadcasts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE quiet, clinical, like an optics bench
+   IDEA a train window: the scene slides past, the lens adds depth
+   PICTURE the moving stage, wide, first
+   COLOUR and TYPE graphite frame, lens-coating teal accent; Instrument Sans
+   LAYOUT stage first, controls in cards, how-to and the physics last */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#101214);--ink:light-dark(#15171a,#eceef0);--mute:light-dark(#575d64,#9aa1a8);--line:light-dark(#d9d7d2,#2a2e33);--panel:light-dark(#fff,#181b1f);--acc:light-dark(#0a7a78,#3fd1c8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,48px) max(5vw,16px);max-width:1100px;margin:0 auto}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+p{margin:0 0 12px}.mute{color:var(--mute)}a{color:var(--acc)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<main class="band">
+<style>
+.stage{position:relative;background:#0b0d0f;border-radius:14px;overflow:hidden;aspect-ratio:16/10;max-height:80vh;width:100%;margin:14px 0 10px;box-shadow:0 18px 40px -22px rgba(0,0,0,.6)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stage:fullscreen{border-radius:0;max-height:none}
+.status{font-size:14px;color:var(--mute);min-height:1.5em}
+</style>
+<h1>Pulfrich Window</h1>
+<p class="mute">To anyone else this is an ordinary sideways drift. Hold a dark lens over one eye, keep both eyes open, and the scene separates into depth.</p>
+<div class="stage" id="stage"><canvas id="c2"></canvas><canvas id="gl" hidden></canvas></div>
+<div class="status" id="status" aria-live="polite">Loading…</div>
+
+<style>
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+button,.file{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;position:relative}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+button:focus-visible,.file:focus-within,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:grid;grid-template-columns:4.8em 1fr 3.2em;align-items:center;gap:8px;font-size:15px}
+input[type=range]{width:100%;accent-color:var(--acc);height:44px;margin:0}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.out{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.small{font-size:14px;margin:10px 0 0}
+</style>
+<section class="ctl">
+ <div class="card"><h2>Scene</h2>
+  <div class="seg" role="group" aria-label="Scene">
+   <button id="sTrain" aria-pressed="true">Train window</button>
+   <button id="sPhoto" aria-pressed="false">My photo</button>
+  </div>
+  <div class="seg" style="margin-top:8px"><button id="play">Pause</button><button id="fsb">Full screen</button></div>
+ </div>
+ <div class="card"><h2>Dark lens is over my…</h2>
+  <div class="seg" role="group" aria-label="Which eye has the dark lens">
+   <button id="eL" aria-pressed="true">Left eye</button>
+   <button id="eR" aria-pressed="false">Right eye</button>
+  </div>
+  <label class="row" style="margin-top:6px">Speed<input type="range" id="sp" min="0.3" max="3" step="0.1" value="1"><span class="out" id="spO"></span></label>
+  <p class="mute small">The lens choice sets the drift direction. If near things look far, switch it.</p>
+ </div>
+ <div class="card" id="photoCard" hidden><h2>Photo and depth</h2>
+  <div class="seg">
+   <label class="file">Photo<input type="file" id="fPhoto" accept="image/*"></label>
+   <label class="file">Depth map<input type="file" id="fDepth" accept="image/*"></label>
+  </div>
+  <label class="chk"><input type="checkbox" id="inv"> Dark means near (invert)</label>
+  <label class="row">Travel<input type="range" id="k" min="0.03" max="0.3" step="0.01" value="0.16"><span class="out" id="kO"></span></label>
+  <label class="row">Still at<input type="range" id="fo" min="0" max="1" step="0.01" value="0.1"><span class="out" id="foO"></span></label>
+  <label class="row">Smooth<input type="range" id="sm" min="0" max="4" step="1" value="3"><span class="out" id="smO"></span></label>
+ </div>
+</section>
+
+<style>
+.notes{margin-top:28px;max-width:68ch}
+.notes h2{font-size:20px;margin:22px 0 6px}
+.notes ol{padding-left:1.3em;margin:0 0 12px}.notes li{margin-bottom:6px}
+</style>
+<section class="notes">
+ <h2>How to view</h2>
+ <ol>
+  <li>Turn the phone sideways and hold it about 30 cm away, or tap Full screen.</li>
+  <li>Hold one lens of a pair of sunglasses over one eye. Both eyes stay open. Darker works better: two lenses stacked beats one.</li>
+  <li>Tell the page which eye is covered, then watch the middle of the scene for a few seconds.</li>
+ </ol>
+ <h2>Why it works</h2>
+ <p>A darker image takes the retina a little longer to signal, often around 10–20 ms behind for a dark filter. So the covered eye sees each moving object where it was a moment ago. That offset between the eyes is a disparity, and the brain reads it as depth. Faster-moving things get a bigger offset.</p>
+ <p>In a sideways dolly, near things sweep past quickly and far things barely move, so speed already tracks distance and the lens turns it into stereo. The drift has to go one way only; a back-and-forth swing flips the depth on every return, which is why the photo mode loops with a crossfade.</p>
+ <h2>Getting the most from it</h2>
+ <p>The effect depends on angular speed, so a bigger view helps: hold the phone closer, go full screen, or cast to a TV. With a photo, motion is limited by how far one image can be warped, so depth is subtler than in the train scene. Landscapes with ground running into the distance work best. For a depth map, run the photo through the <a href="https://huggingface.co/spaces/depth-anything/Depth-Anything-V2">Depth Anything V2 demo</a> and save the grayscale result.</p>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const st=$('stage'),c2=$('c2'),x2=c2.getContext('2d'),cv=$('gl'),say=s=>{$('status').textContent=s};
+let scene='train',dir=1,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,pos=0,ph=0,last=performance.now();
+function canvasOf(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+
+// ---- train window: periodic layer tiles, nearer layers slide faster
+const TW=1600,TH=600;let seed=5;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const P=(x,parts)=>parts.reduce((s,[a,n,o])=>s+a*Math.sin(2*Math.PI*n*x/TW+o),0);
+function tile(fn){const c=canvasOf(TW,TH);fn(c.getContext('2d'));return c}
+function wrap(x0,w,fn){for(const o of[-TW,0,TW])if(x0+o+w>0&&x0+o-w<TW)fn(x0+o)}
+function ridge(base,amp,parts,col){return tile(x=>{x.fillStyle=col;x.beginPath();x.moveTo(0,TH);for(let i=0;i<=TW;i+=8)x.lineTo(i,base-amp*P(i,parts));x.lineTo(TW,TH);x.closePath();x.fill()})}
+const layers=[
+ {c:ridge(300,70,[[.6,2,0],[.3,5,1],[.1,11,2]],'#6b5a7a'),s:.05},
+ {c:ridge(360,45,[[.6,3,1],[.4,7,0]],'#45506a'),s:.14},
+ {c:tile(x=>{x.fillStyle='#2e4a45';x.fillRect(0,425,TW,TH);
+   for(let i=0;i<46;i++){const tx=rnd()*TW,h=55+rnd()*55,w=h*.4,l=18+rnd()*8;
+    wrap(tx,w,X=>{x.fillStyle=`hsl(158 32% ${l}%)`;x.beginPath();x.moveTo(X,432-h);x.lineTo(X+w/2,432);x.lineTo(X-w/2,432);x.closePath();x.fill()})}}),s:.36},
+ {c:tile(x=>{const g=x.createLinearGradient(0,470,0,TH);g.addColorStop(0,'#58652f');g.addColorStop(1,'#3b4720');x.fillStyle=g;x.fillRect(0,468,TW,TH);
+   x.fillStyle='#5a4532';x.fillRect(0,452,TW,5);x.fillRect(0,478,TW,5);
+   for(let px=40;px<TW;px+=160){x.fillStyle='#3a2b1f';x.fillRect(px,436,11,72);x.fillStyle='#6d5640';x.fillRect(px,436,3,72)}}),s:.72},
+ {c:tile(x=>{for(let i=0;i<170;i++){const bx=rnd()*TW,h=35+rnd()*85,w=6+rnd()*8,l=14+rnd()*12;
+   wrap(bx,w,X=>{x.fillStyle=`hsl(${80+rnd()*25} 35% ${l}%)`;x.beginPath();x.moveTo(X-w/2,TH);x.quadraticCurveTo(X,TH-h*.6,X+(rnd()-.5)*20,TH-h);x.lineTo(X+w/2,TH);x.closePath();x.fill()})}}),s:1.25}];
+function drawTrain(){const W=c2.width,H=c2.height;
+ const g=x2.createLinearGradient(0,0,0,H*.6);g.addColorStop(0,'#1d3b5a');g.addColorStop(1,'#f0b27a');x2.fillStyle=g;x2.fillRect(0,0,W,H);
+ x2.fillStyle='#ffe2a8';x2.beginPath();x2.arc(W*.72,H*.34,H*.07,0,7);x2.fill();
+ const s=H/TH,tw=TW*s;
+ for(const L of layers){const off=((pos*L.s*W)%tw+tw)%tw;for(let x=-off;x<W;x+=tw)x2.drawImage(L.c,x,0,tw+1,H)}}
+
+// ---- photo mode: WebGL depth warp, one-way dolly looped with a crossfade
+const gl=cv.getContext('webgl',{antialias:false,premultipliedAlpha:false});const U={};let ok=false,texC,texD,photoW=0,photoH=0,imgAspect=1,rawDepth=null;
+const vs='attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
+const fs=`precision highp float;varying vec2 v;
+uniform sampler2D uC;uniform sampler2D uD;uniform float uE;uniform float uK;uniform float uF;uniform float uInv;uniform float uZ;uniform float uA;uniform vec2 uFit;
+float dep(vec2 q){float d=texture2D(uD,q).r;return mix(d,1.-d,uInv);}
+void main(){vec2 b=(v-.5)*uFit*uZ+.5;vec2 q=b;
+for(int i=0;i<12;i++){vec2 n=b+vec2(uE,0.)*(dep(q)-uF)*uK;q=mix(q,n,.6);}
+gl_FragColor=vec4(texture2D(uC,clamp(q,0.,1.)).rgb*uA,1.);}`;
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o}
+function mkTex(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+ for(const[p,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,p,v);return t}
+function upload(unit,tex,src){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src)}
+if(gl)try{
+ const prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,vs));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);gl.useProgram(prog);
+ const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+ const loc=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+ for(const n of['uC','uD','uE','uK','uF','uInv','uZ','uA','uFit'])U[n]=gl.getUniformLocation(prog,n);
+ texC=mkTex();texD=mkTex();gl.uniform1i(U.uC,0);gl.uniform1i(U.uD,1);gl.blendFunc(gl.ONE,gl.ONE);ok=true;
+}catch(e){ok=false}
+const MAX=2048;
+function toCanvas(src,w,h){const c=canvasOf(w,h);c.getContext('2d').drawImage(src,0,0,w,h);return c}
+function blurDepth(src,w,h,level){if(!level)return toCanvas(src,w,h);const f=2**(level+1);
+ const small=toCanvas(src,Math.max(8,Math.round(w/f)),Math.max(8,Math.round(h/f)));
+ const c=canvasOf(w,h),x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(small,0,0,w,h);return c}
+function guessDepth(w,h){const c=canvasOf(w,h),x=c.getContext('2d'),g=x.createLinearGradient(0,0,0,h);
+ g.addColorStop(0,'#222');g.addColorStop(.45,'#555');g.addColorStop(1,'#ddd');x.fillStyle=g;x.fillRect(0,0,w,h);return c}
+function applyPhoto(src){const sw=src.naturalWidth||src.width,shh=src.naturalHeight||src.height,s=Math.min(1,MAX/Math.max(sw,shh));
+ photoW=Math.round(sw*s);photoH=Math.round(shh*s);imgAspect=photoW/photoH;upload(0,texC,toCanvas(src,photoW,photoH))}
+function applyDepth(){if(!ok||!photoW)return;upload(1,texD,blurDepth(rawDepth||guessDepth(photoW,photoH),photoW,photoH,+$('sm').value))}
+function loadFile(file){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('That file could not be read as an image.'));im.src=URL.createObjectURL(file)})}
+function drawPhoto(){if(!photoW){x2.fillStyle='#0b0d0f';return}
+ const A=1.2,k=+$('k').value,w=ph>.85?(ph-.85)/.15:0,xa=dir*(-A+2*A*ph),xb=dir*(-A+2*A*(ph-1));
+ gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+ const ca=cv.width/cv.height;gl.uniform2fv(U.uFit,ca>imgAspect?[1,imgAspect/ca]:[ca/imgAspect,1]);
+ gl.uniform1f(U.uK,k);gl.uniform1f(U.uF,+$('fo').value);gl.uniform1f(U.uInv,$('inv').checked?1:0);gl.uniform1f(U.uZ,1/(1+2.1*A*k));
+ if(w>0){gl.enable(gl.BLEND)}else gl.disable(gl.BLEND);
+ gl.uniform1f(U.uE,xa);gl.uniform1f(U.uA,1-w);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+ if(w>0){gl.uniform1f(U.uE,xb);gl.uniform1f(U.uA,w);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}}
+
+// ---- loop, sizing, controls
+function resize(){const dpr=Math.min(2,devicePixelRatio||1),r=st.getBoundingClientRect();
+ for(const c of[c2,cv]){c.width=Math.max(1,Math.round(r.width*dpr));c.height=Math.max(1,Math.round(r.height*dpr))}
+ if(!playing)render()}
+const ro=new ResizeObserver(resize);ro.observe(st);
+function render(){if(scene==='train')drawTrain();else if(ok)drawPhoto()}
+function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-last)/1000);last=now;if(!playing)return;
+ const sp=+$('sp').value;pos+=dir*sp*.22*dt;ph=(ph+dt*sp/4)%1;render()}
+function press(group,on){for(const b of group)b.setAttribute('aria-pressed',String(b===on))}
+function setScene(s){scene=s;press([$('sTrain'),$('sPhoto')],$(s==='train'?'sTrain':'sPhoto'));c2.hidden=s!=='train';cv.hidden=s==='train';$('photoCard').hidden=s==='train';
+ if(s==='photo'){if(!ok)say('WebGL is not available here, so photo mode cannot draw.');else if(!photoW)say('Load a photo and its depth map. Landscapes with ground stretching away work best.');else say('Photo dolly running.')}
+ else say('Train window running. Cover one eye with a dark lens.');render()}
+$('sTrain').addEventListener('click',()=>setScene('train'));$('sPhoto').addEventListener('click',()=>setScene('photo'));
+$('eL').addEventListener('click',()=>{dir=1;press([$('eL'),$('eR')],$('eL'))});
+$('eR').addEventListener('click',()=>{dir=-1;press([$('eL'),$('eR')],$('eR'))});
+$('play').addEventListener('click',()=>{playing=!playing;$('play').textContent=playing?'Pause':'Play';last=performance.now()});
+$('fsb').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await st.requestFullscreen()}catch(_){say('Full screen isn’t available here. Turning the phone sideways works almost as well.')}});
+$('fPhoto').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f||!ok)return;
+ try{const im=await loadFile(f);rawDepth=null;applyPhoto(im);applyDepth();say('Photo loaded. Depth is a rough guess until you add a depth map.');render()}catch(err){say(err.message)}});
+$('fDepth').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f||!ok)return;
+ try{if(!photoW){say('Load the photo first, then its depth map.');return}const im=await loadFile(f);rawDepth=im;applyDepth();say('Depth map loaded. Raise Travel for stronger depth; lower it if edges smear.');render()}catch(err){say(err.message)}});
+$('inv').addEventListener('change',render);
+for(const[i,o,fmt,fn]of[['sp','spO',v=>v.toFixed(1)+'×',render],['k','kO',v=>(v*100).toFixed(0),render],['fo','foO',v=>Math.round(v*100)+'%',render],['sm','smO',v=>String(v),()=>{applyDepth();render()}]]){
+ const u=()=>{$(o).textContent=fmt(+$(i).value)};$(i).addEventListener('input',()=>{u();fn()});u()}
+$('play').textContent=playing?'Pause':'Play';
+resize();setScene('train');if(!playing)say('Paused because your device asks for reduced motion. Tap Play to start.');
+requestAnimationFrame(frame);
+}
+</script>
+</body></html>
