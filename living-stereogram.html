@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Living Stereogram</title>
+<meta name="claude:search" content="An animated random-dot stereogram maker: a photo's depth map becomes a field of dots that re-randomize every frame, so no pattern is visible until you free-view it and a 3D shape floats out of the static. Supports parallel and cross-eyed viewing, repeat width, depth, dot size and photo-tinted dots. Related to Magic Eye images and Julesz random-dot stereograms.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE quiet, clinical, like a vision-science lab display
+   IDEA a Julesz stimulus: static that hides a solid shape
+   PICTURE the live stereogram with fusion dots above it
+   COLOUR and TYPE graphite ground, lens-coating teal accent; Instrument Sans
+   LAYOUT stage first, controls in cards, viewing guide last */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#101214);--ink:light-dark(#15171a,#eceef0);--mute:light-dark(#575d64,#9aa1a8);--line:light-dark(#d9d7d2,#2a2e33);--panel:light-dark(#fff,#181b1f);--acc:light-dark(#0a7a78,#3fd1c8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,48px) max(5vw,16px);max-width:1100px;margin:0 auto}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+p{margin:0 0 12px}.mute{color:var(--mute)}a{color:var(--acc)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<main class="band">
+<style>
+.mount{background:#0b0d0f;border-radius:14px;padding:14px 0 0;margin:14px 0 10px;overflow:hidden;box-shadow:0 18px 40px -22px rgba(0,0,0,.6)}
+.dots{position:relative;height:12px;margin-bottom:10px}
+.dots i{position:absolute;top:0;width:10px;height:10px;border-radius:50%;background:#eceef0;translate:-50% 0}
+.stage{position:relative;aspect-ratio:4/5;max-height:70vh;width:100%}
+@media(min-width:700px){.stage{aspect-ratio:4/3}}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated}
+.status{font-size:14px;color:var(--mute);min-height:1.5em}
+</style>
+<h1>Living Stereogram</h1>
+<p class="mute">Pure static, redrawn every frame. Free-view it and a solid shape from your photo floats out of the noise.</p>
+<div class="mount"><div class="dots" id="dots"><i></i><i></i></div><div class="stage" id="stage"><canvas id="c"></canvas></div></div>
+<div class="status" id="status" aria-live="polite">Loading…</div>
+
+<style>
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+button,.file{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;position:relative}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+button:focus-visible,.file:focus-within,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:grid;grid-template-columns:5em 1fr 3.6em;align-items:center;gap:8px;font-size:15px}
+input[type=range]{width:100%;accent-color:var(--acc);height:44px;margin:0}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.out{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.small{font-size:14px;margin:10px 0 0}
+</style>
+<section class="ctl">
+ <div class="card"><h2>Viewing</h2>
+  <div class="seg" role="group" aria-label="Viewing method">
+   <button id="vPar" aria-pressed="true">Parallel</button>
+   <button id="vCross" aria-pressed="false">Cross-eyed</button>
+  </div>
+  <div class="seg" role="group" aria-label="Animation" style="margin-top:8px">
+   <button id="aStill" aria-pressed="false">Still</button>
+   <button id="aSlow" aria-pressed="false">Shimmer</button>
+   <button id="aFast" aria-pressed="true">Static</button>
+  </div>
+  <p class="mute small">Still is a classic stereogram. Shimmer and Static redraw the dots, so only the 3D shape persists.</p>
+ </div>
+ <div class="card"><h2>Images</h2>
+  <div class="seg">
+   <label class="file">Photo<input type="file" id="fPhoto" accept="image/*"></label>
+   <label class="file">Depth map<input type="file" id="fDepth" accept="image/*"></label>
+   <button id="demo">Sample</button>
+  </div>
+  <label class="chk"><input type="checkbox" id="inv"> Dark means near (invert)</label>
+  <label class="chk"><input type="checkbox" id="tint"> Tint dots with photo colors</label>
+ </div>
+ <div class="card"><h2>Tuning</h2>
+  <label class="row">Repeat<input type="range" id="rep" min="50" max="200" step="2" value="96"><span class="out" id="repO"></span></label>
+  <label class="row">Depth<input type="range" id="mu" min="0.1" max="0.5" step="0.01" value="0.3"><span class="out" id="muO"></span></label>
+  <label class="row">Dot size<input type="range" id="k" min="1" max="4" step="1" value="2"><span class="out" id="kO"></span></label>
+  <p class="mute small">Repeat is the gap between the two guide dots. Smaller is easier for parallel viewing; larger for cross-eyed.</p>
+ </div>
+</section>
+
+<style>
+.notes{margin-top:28px;max-width:68ch}
+.notes h2{font-size:20px;margin:22px 0 6px}
+.notes ol{padding-left:1.3em;margin:0 0 12px}.notes li{margin-bottom:6px}
+</style>
+<section class="notes">
+ <h2>How to see it</h2>
+ <ol>
+  <li>Start on Still with the Sample. Hold the phone about 30 cm away.</li>
+  <li>Parallel: look through the screen as if at something far behind it, until the two guide dots become three. Cross-eyed: cross your eyes until they become three.</li>
+  <li>Keep the middle dot steady and let the picture sharpen. Once the shape is solid, switch to Static; it should hold, now made only of moving noise.</li>
+ </ol>
+ <h2>Why animate it</h2>
+ <p>In a still stereogram your eyes can lock onto the wrong repeat or onto the wallpaper pattern itself. Redrawing the dots every frame leaves nothing to see except the depth, which is how Béla Julesz showed in the 1960s that the brain can compute 3D from disparity alone, before recognising any object. Each frame is still a valid stereogram, so the shape stays put while the texture boils.</p>
+ <p>Tinting with photo colors brings back a smeared hint of your picture. It can't show the photo faithfully, because every dot in a linked chain must share one color.</p>
+ <h2>Getting a depth map</h2>
+ <p>Run your photo through the <a href="https://huggingface.co/spaces/depth-anything/Depth-Anything-V2">Depth Anything V2 demo</a> and save the grayscale result. Bright means near. Bold, rounded subjects fuse best; fine detail gets lost.</p>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const st=$('stage'),cv=$('c'),cx=cv.getContext('2d'),dots=$('dots'),say=s=>{$('status').textContent=s};
+let view='par',interval=45,lastGen=0,Wc=1,Hc=1,img=null,buf=null,links=null,depthGrid=null,tintGrid=null,photoSrc=null,depthSrc=null;
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)interval=0;
+function canvasOf(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+function cover(src,w,h){const c=canvasOf(w,h),x=c.getContext('2d'),sw=src.naturalWidth||src.width,sh=src.naturalHeight||src.height,s=Math.max(w/sw,h/sh);
+ x.imageSmoothingQuality='high';x.drawImage(src,(w-sw*s)/2,(h-sh*s)/2,sw*s,sh*s);return x.getImageData(0,0,w,h).data}
+function guessDepth(){const c=canvasOf(200,200),x=c.getContext('2d'),g=x.createLinearGradient(0,0,0,200);
+ g.addColorStop(0,'#222');g.addColorStop(.45,'#555');g.addColorStop(1,'#ddd');x.fillStyle=g;x.fillRect(0,0,200,200);return c}
+
+// depth grid and the linking constraints (Thimbleby, Inglis & Witten 1994)
+function build(){const r=st.getBoundingClientRect(),k=+$('k').value;Wc=Math.max(8,Math.floor(r.width/k));Hc=Math.max(8,Math.floor(r.height/k));
+ cv.width=Wc;cv.height=Hc;img=cx.createImageData(Wc,Hc);buf=new Uint32Array(img.data.buffer);
+ const dsrc=depthSrc||guessDepth();const sm=cover(dsrc,Math.max(8,Wc>>2),Math.max(8,Hc>>2));
+ const tmp=canvasOf(Math.max(8,Wc>>2),Math.max(8,Hc>>2));const tx=tmp.getContext('2d');const id=tx.createImageData(tmp.width,tmp.height);id.data.set(sm);tx.putImageData(id,0,0);
+ const d=cover(tmp,Wc,Hc);depthGrid=new Float32Array(Wc*Hc);const inv=$('inv').checked!==(view==='cross');
+ for(let i=0;i<Wc*Hc;i++){const v=d[i*4]/255;depthGrid[i]=inv?1-v:v}
+ tintGrid=null;if(photoSrc&&$('tint').checked){const p=cover(photoSrc,Wc,Hc);tintGrid=new Uint8Array(Wc*Hc*3);for(let i=0;i<Wc*Hc;i++){tintGrid[i*3]=p[i*4];tintGrid[i*3+1]=p[i*4+1];tintGrid[i*3+2]=p[i*4+2]}}
+ const E=2*(+$('rep').value)/k,mu=+$('mu').value;links=new Int32Array(Wc*Hc);
+ for(let y=0;y<Hc;y++){const o=y*Wc;for(let x=0;x<Wc;x++)links[o+x]=x;
+  for(let x=0;x<Wc;x++){const z=depthGrid[o+x],s=Math.round((1-mu*z)*E/(2-mu*z));let left=x-(s>>1),right=left+s;
+   if(left>=0&&right<Wc){let l=links[o+left];while(l!==left&&l!==right){if(l<right){left=l;l=links[o+left]}else{links[o+left]=right;left=right;l=links[o+left];right=l}}links[o+left]=right}}}
+ const rep=+$('rep').value,cw=r.width;dots.children[0].style.left=(cw/2-rep/2)+'px';dots.children[1].style.left=(cw/2+rep/2)+'px';
+ generate()}
+function generate(){if(!links)return;const tg=tintGrid;
+ for(let y=0;y<Hc;y++){const o=y*Wc;for(let x=Wc-1;x>=0;x--){const j=o+x,l=links[j];
+  if(l===x){let r,g,b;const v=Math.random();if(tg){const f=.25+v*1.05;r=Math.min(255,tg[j*3]*f);g=Math.min(255,tg[j*3+1]*f);b=Math.min(255,tg[j*3+2]*f)}else{const q=v*255;r=q*.92;g=q;b=q*.98}
+   buf[j]=(255<<24|b<<16|g<<8|r)>>>0}else buf[j]=buf[o+l]}}
+ cx.putImageData(img,0,0)}
+let pending=0;function rebuild(){cancelAnimationFrame(pending);pending=requestAnimationFrame(build)}
+const ro=new ResizeObserver(rebuild);ro.observe(st);
+function frame(now){requestAnimationFrame(frame);if(interval>0&&now-lastGen>=interval){lastGen=now;generate()}}
+
+// sample: a sphere ringed by smaller spheres, plus a colourful photo for tint
+function makeDemo(){const S=1000,D=canvasOf(S,S),d=D.getContext('2d'),C=canvasOf(S,S),c=C.getContext('2d');
+ d.fillStyle='#000';d.fillRect(0,0,S,S);
+ const sphere=(x,y,r,top)=>{const g=d.createRadialGradient(x,y,0,x,y,r);for(let i=0;i<=10;i++){const t=i/10,h=Math.sqrt(1-t*t)*top+(1-top)*.25;const v=Math.round(255*Math.max(0,Math.min(1,h)));g.addColorStop(t,`rgb(${v},${v},${v})`)}
+  d.fillStyle=g;d.beginPath();d.arc(x,y,r,0,7);d.fill()};
+ for(let i=0;i<8;i++){const a=i/8*Math.PI*2;sphere(S/2+Math.cos(a)*330,S/2+Math.sin(a)*330,85,.55)}
+ sphere(S/2,S/2,220,1);
+ const g=c.createLinearGradient(0,0,S,S);g.addColorStop(0,'#e86f8a');g.addColorStop(.5,'#f2c14e');g.addColorStop(1,'#3fd1c8');c.fillStyle=g;c.fillRect(0,0,S,S);
+ return{C,D}}
+function loadDemo(){const s=makeDemo();photoSrc=s.C;depthSrc=s.D;$('inv').checked=false;rebuild();say('Sample loaded: a sphere ringed by eight smaller ones. Try Still first.')}
+function loadFile(f){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('That file could not be read as an image.'));im.src=URL.createObjectURL(f)})}
+$('fPhoto').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{photoSrc=await loadFile(f);depthSrc=null;rebuild();say('Photo loaded. Add its depth map for the real shape; until then depth is a rough gradient.')}catch(err){say(err.message)}});
+$('fDepth').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{depthSrc=await loadFile(f);rebuild();say('Depth map loaded.')}catch(err){say(err.message)}});
+$('demo').addEventListener('click',loadDemo);
+$('inv').addEventListener('change',rebuild);$('tint').addEventListener('change',rebuild);
+const vb={par:$('vPar'),cross:$('vCross')};
+for(const k in vb)vb[k].addEventListener('click',()=>{view=k;for(const n in vb)vb[n].setAttribute('aria-pressed',String(n===k));
+ if(k==='cross'&&+$('rep').value<130){$('rep').value=150;$('repO').textContent='150 px'}rebuild()});
+const ab={aStill:0,aSlow:160,aFast:45};
+for(const id in ab)$(id).addEventListener('click',()=>{interval=ab[id];for(const n in ab)$(n).setAttribute('aria-pressed',String(n===id));generate()});
+for(const[id,ms]of Object.entries(ab))$(id).setAttribute('aria-pressed',String(ms===interval));
+for(const[i,o,fmt]of[['rep','repO',v=>v+' px'],['mu','muO',v=>v.toFixed(2)],['k','kO',v=>v+' px']]){
+ const u=()=>{$(o).textContent=fmt(+$(i).value)};$(i).addEventListener('input',()=>{u();rebuild()});u()}
+loadDemo();requestAnimationFrame(frame);
+}
+</script>
+</body></html>
