@@ -27,7 +27,7 @@ p{margin:0 0 12px}.mute{color:var(--mute)}a{color:var(--acc)}
 .dots{position:relative;height:14px;margin-bottom:10px}
 .dots i{position:absolute;top:0;width:10px;height:10px;border-radius:50%;background:#eceef0;translate:-50% 0}
 #gl{display:block}
-.prow{display:flex;align-items:flex-start;justify-content:center}.prow canvas{flex:none;display:block}
+.prow{display:flex;align-items:center;justify-content:center}.prow canvas{flex:none;display:block}
 .status{font-size:14px;color:var(--mute);min-height:1.5em}
 </style>
 <h1>Stereo Pair Maker</h1>
@@ -63,7 +63,11 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px;margin:0}
   <div id="hideOpts" hidden>
    <label class="row">Flicker<input type="range" id="hz" min="3" max="15" step="1" value="10"><span class="out" id="hzO"></span></label>
    <label class="row">Contrast<input type="range" id="ct" min="0.2" max="1" step="0.05" value="0.9"><span class="out" id="ctO"></span></label>
-   <p class="mute small">Turn the phone sideways. Skip this mode if flashing patterns bother you.</p>
+   <label class="row">Mask size<input type="range" id="ms" min="1" max="1.4" step="0.02" value="1.16"><span class="out" id="msO"></span></label>
+   <label class="row">Balance<input type="range" id="bal" min="-0.5" max="0.5" step="0.05" value="0"><span class="out" id="balO"></span></label>
+   <label class="row">Drift<input type="range" id="dr" min="0" max="1" step="0.05" value="0.3"><span class="out" id="drO"></span></label>
+   <label class="row">Photo<input type="range" id="ic" min="0.5" max="1" step="0.05" value="0.85"><span class="out" id="icO"></span></label>
+   <p class="mute small">Mask size extends the panels past the copies, so small slips during eye movements stay covered. Balance strengthens the side whose copy shows more. Drift moves the patches as well as flashing them. Photo lowers the pair's contrast so the copies lose to the flicker more easily. Turn the phone sideways, and skip this mode if flashing patterns bother you.</p>
   </div>
  </div>
  <div class="card"><h2>Images</h2>
@@ -118,11 +122,11 @@ const U={};let texC,texD;
 const gl=cv.getContext('webgl',{antialias:false,premultipliedAlpha:false,preserveDrawingBuffer:true});
 const vs='attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
 const fs=`precision highp float;varying vec2 v;
-uniform sampler2D uC;uniform sampler2D uD;uniform float uE;uniform float uK;uniform float uF;uniform float uInv;uniform float uZ;
+uniform sampler2D uC;uniform sampler2D uD;uniform float uE;uniform float uK;uniform float uF;uniform float uInv;uniform float uZ;uniform float uCt;
 float dep(vec2 q){float d=texture2D(uD,q).r;return mix(d,1.-d,uInv);}
 void main(){vec2 b=(v-.5)*uZ+.5;vec2 q=b;
 for(int i=0;i<12;i++){vec2 n=b+vec2(uE,0.)*(dep(q)-uF)*uK;q=mix(q,n,.6);}
-gl_FragColor=vec4(texture2D(uC,clamp(q,0.,1.)).rgb,1.);}`;
+vec3 c=texture2D(uC,clamp(q,0.,1.)).rgb;gl_FragColor=vec4(mix(vec3(.5),c,uCt),1.);}`;
 function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o}
 function mkTex(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
  for(const[p,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,p,v);return t}
@@ -132,7 +136,7 @@ else try{
  const prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,vs));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);gl.useProgram(prog);
  const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
  const loc=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
- for(const n of['uC','uD','uE','uK','uF','uInv','uZ'])U[n]=gl.getUniformLocation(prog,n);
+ for(const n of['uC','uD','uE','uK','uF','uInv','uZ','uCt'])U[n]=gl.getUniformLocation(prog,n);
  texC=mkTex();texD=mkTex();gl.uniform1i(U.uC,0);gl.uniform1i(U.uD,1);ok=true;
 }catch(e){say('WebGL setup failed: '+e.message)}
 
@@ -172,18 +176,25 @@ function loadDemo(){const s=makeDemo();rawDepth=s.D;$('inv').checked=false;apply
 
 // layout: pair width from the mount, height from the photo's shape
 function layout(){if(!photoW)return;const dpr=Math.min(2,devicePixelRatio||1);const avail=mount.clientWidth-24;
- const single=mode==='wig',hide=!single&&$('hide').checked,gap=single?0:Math.max(6,Math.round(avail*.02));let pw=avail*(+$('sz').value)/100;
- const n=hide?4:2;let hw=single?pw*.6:(pw-gap*(n-1))/n,h=hw/imgAspect;const maxH=window.innerHeight*.7;if(h>maxH){h=maxH;hw=h*imgAspect}
+ const single=mode==='wig',hide=!single&&$('hide').checked,gap=single?0:Math.max(6,Math.round(avail*.02)),ms=hide?+$('ms').value:1;let pw=avail*(+$('sz').value)/100;
+ let hw=single?pw*.6:hide?(pw-gap*3)/(2+2*ms):(pw-gap)/2,h=hw/imgAspect;const maxH=window.innerHeight*.7;if(h*ms>maxH){h=maxH/ms;hw=h*imgAspect}
  pw=single?hw:hw*2+gap;cv.style.width=pw+'px';cv.style.height=h+'px';cv.width=Math.round(pw*dpr);cv.height=Math.round(h*dpr);
- for(const m of[mL,mR]){m.hidden=!hide;m.style.width=hw+'px';m.style.height=h+'px';m.width=Math.max(1,Math.round(hw/2));m.height=Math.max(1,Math.round(h/2))}
+ const mw=hw*ms,mh=h*ms;
+ for(const m of[mL,mR]){m.hidden=!hide;m.style.width=mw+'px';m.style.height=mh+'px';m.width=Math.max(1,Math.round(mw/2));m.height=Math.max(1,Math.round(mh/2))}
  mL.style.marginRight=gap+'px';mR.style.marginLeft=gap+'px';
- lay={hw,h,gap,dpr,single};const off=hide?hw+gap:0;dots.style.width=(pw+2*off)+'px';dots.style.display=single?'none':'';
+ lay={hw,h,gap,dpr,single};const off=hide?mw+gap:0;dots.style.width=(pw+2*off)+'px';dots.style.display=single?'none':'';
  const[a,b]=dots.children;a.style.left=(off+hw/2)+'px';b.style.left=(off+hw*1.5+gap)+'px';flick();draw()}
-function mondrian(c){const x=c.getContext('2d'),w=c.width,h=c.height,ct=+$('ct').value;x.fillStyle='#808080';x.fillRect(0,0,w,h);
- for(let i=0;i<60;i++){const rw=w*(.08+Math.random()*.35),rh=h*(.08+Math.random()*.35);x.fillStyle=`hsl(${Math.random()*360} ${70+Math.random()*30}% ${Math.random()*100}%)`;x.fillRect(Math.random()*w-rw/2,Math.random()*h-rh/2,rw,rh)}
- if(ct<1){x.fillStyle=`rgba(128,128,128,${1-ct})`;x.fillRect(0,0,w,h)}}
-function flick(){if(mL.hidden)return;mondrian(mL);mondrian(mR)}
-let lastFlick=0;function tick(now){requestAnimationFrame(tick);if(!mL.hidden&&now-lastFlick>=1000/+$('hz').value){lastFlick=now;flick()}}
+const masks=[{c:mL,r:[]},{c:mR,r:[]}];
+function reseed(m){const w=m.c.width,h=m.c.height;m.r=[];for(let i=0;i<60;i++){const rw=w*(.08+Math.random()*.35),rh=h*(.08+Math.random()*.35),a=Math.random()*6.2832;
+ m.r.push({x:Math.random()*w-rw/2,y:Math.random()*h-rh/2,w:rw,h:rh,c:`hsl(${Math.random()*360} ${70+Math.random()*30}% ${Math.random()*100}%)`,vx:Math.cos(a),vy:Math.sin(a)})}}
+function strengths(){const ct=+$('ct').value,b=+$('bal').value;return[Math.min(1,ct*(1+b)),Math.min(1,ct*(1-b))]}
+function paint(){const str=strengths();masks.forEach((m,i)=>{const x=m.c.getContext('2d'),w=m.c.width,h=m.c.height;x.fillStyle='#808080';x.fillRect(0,0,w,h);
+ for(const r of m.r){x.fillStyle=r.c;x.fillRect(r.x,r.y,r.w,r.h)}if(str[i]<1){x.fillStyle=`rgba(128,128,128,${1-str[i]})`;x.fillRect(0,0,w,h)}})}
+function flick(){if(mL.hidden)return;masks.forEach(reseed);paint()}
+let lastFlick=0,lastTick=performance.now();
+function tick(now){requestAnimationFrame(tick);const dt=Math.min(.05,(now-lastTick)/1000);lastTick=now;if(mL.hidden)return;
+ if(now-lastFlick>=1000/+$('hz').value){lastFlick=now;flick();return}
+ const dr=+$('dr').value;if(dr>0){for(const m of masks){const sp=dr*m.c.width*.6*dt;for(const r of m.r){r.x+=r.vx*sp;r.y+=r.vy*sp}}paint()}}
 $('hide').addEventListener('change',()=>{$('hideOpts').hidden=!$('hide').checked;layout()});
 const ro=new ResizeObserver(layout);ro.observe(mount);
 
@@ -191,7 +202,7 @@ let wigEye=-1;
 function drawEye(eye,x){const{dpr,hw,h}=lay;gl.viewport(Math.round(x*dpr),0,Math.round(hw*dpr),Math.round(h*dpr));gl.uniform1f(U.uE,eye);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
 function draw(){if(!ok||!photoW||!lay.hw)return;const k=+$('k').value;
  gl.clearColor(.043,.051,.059,1);gl.clear(gl.COLOR_BUFFER_BIT);
- gl.uniform1f(U.uK,k);gl.uniform1f(U.uF,+$('fo').value);gl.uniform1f(U.uInv,$('inv').checked?1:0);gl.uniform1f(U.uZ,1/(1+2.2*k));
+ gl.uniform1f(U.uK,k);gl.uniform1f(U.uF,+$('fo').value);gl.uniform1f(U.uInv,$('inv').checked?1:0);gl.uniform1f(U.uZ,1/(1+2.2*k));gl.uniform1f(U.uCt,!lay.single&&$('hide').checked?+$('ic').value:1);
  if(lay.single){drawEye(wigEye,0);return}
  const L=-1,R=1;const[a,b]=mode==='cross'?[R,L]:[L,R];drawEye(a,0);drawEye(b,lay.hw+lay.gap)}
 let wigTimer=0;
@@ -208,7 +219,7 @@ $('fDepth').addEventListener('change',async e=>{const f=e.target.files[0];e.targ
   say(Math.abs(da-imgAspect)/imgAspect>.03?'Depth map loaded, but its shape differs from the photo, so it is stretched to fit. Use the map made from this exact photo.':'Depth map loaded. Tune Depth and Screen at, then view.')}catch(err){say(err.message)}});
 $('demo').addEventListener('click',loadDemo);
 $('inv').addEventListener('change',draw);
-for(const[i,o,fmt,fn]of[['k','kO',v=>(v*100).toFixed(1),draw],['fo','foO',v=>Math.round(v*100)+'%',draw],['sz','szO',v=>v+'%',layout],['sm','smO',v=>String(v),applyDepth],['hz','hzO',v=>v+' Hz',()=>{}],['ct','ctO',v=>Math.round(v*100)+'%',flick]]){
+for(const[i,o,fmt,fn]of[['k','kO',v=>(v*100).toFixed(1),draw],['fo','foO',v=>Math.round(v*100)+'%',draw],['sz','szO',v=>v+'%',layout],['sm','smO',v=>String(v),applyDepth],['hz','hzO',v=>v+' Hz',()=>{}],['ct','ctO',v=>Math.round(v*100)+'%',paint],['ms','msO',v=>Math.round(v*100)+'%',layout],['bal','balO',v=>v>0?'L+'+Math.round(v*100):v<0?'R+'+Math.round(-v*100):'even',paint],['dr','drO',v=>Math.round(v*100)+'%',()=>{}],['ic','icO',v=>Math.round(v*100)+'%',draw]]){
  const u=()=>{$(o).textContent=fmt(+$(i).value)};$(i).addEventListener('input',()=>{u();fn()});u()}
 
 requestAnimationFrame(tick);setMode('par');if(ok)loadDemo();
