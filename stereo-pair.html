@@ -61,13 +61,14 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px;margin:0}
   <p class="mute small" id="modeNote"></p>
   <label class="chk"><input type="checkbox" id="hide"> Hide side copies (flicker panels)</label>
   <div id="hideOpts" hidden>
+   <div class="seg" role="group" aria-label="Mask type" style="margin-bottom:4px"><button id="mtPhoto" aria-pressed="true">Photo masks</button><button id="mtBlock" aria-pressed="false">Color blocks</button></div>
    <label class="row">Flicker<input type="range" id="hz" min="3" max="15" step="1" value="10"><span class="out" id="hzO"></span></label>
    <label class="row">Contrast<input type="range" id="ct" min="0.2" max="1" step="0.05" value="0.9"><span class="out" id="ctO"></span></label>
    <label class="row">Mask size<input type="range" id="ms" min="1" max="1.4" step="0.02" value="1.16"><span class="out" id="msO"></span></label>
    <label class="row">Balance<input type="range" id="bal" min="-0.5" max="0.5" step="0.05" value="0"><span class="out" id="balO"></span></label>
    <label class="row">Drift<input type="range" id="dr" min="0" max="1" step="0.05" value="0.3"><span class="out" id="drO"></span></label>
    <label class="row">Photo<input type="range" id="ic" min="0.5" max="1" step="0.05" value="0.85"><span class="out" id="icO"></span></label>
-   <p class="mute small">Mask size extends the panels past the copies, so small slips during eye movements stay covered. Balance strengthens the side whose copy shows more. Drift moves the patches as well as flashing them. Photo lowers the pair's contrast so the copies lose to the flicker more easily. Turn the phone sideways, and skip this mode if flashing patterns bother you.</p>
+   <p class="mute small">Photo masks are cut from random patches of your own picture, so they share its colors and texture, which tends to suppress the copies harder than plain color blocks. Mask size extends the panels past the copies, so small slips during eye movements stay covered. Balance strengthens the side whose copy shows more. Drift moves the patches as well as flashing them. Photo lowers the pair's contrast so the copies lose to the flicker more easily. Turn the phone sideways, and skip this mode if flashing patterns bother you.</p>
   </div>
  </div>
  <div class="card"><h2>Images</h2>
@@ -149,7 +150,7 @@ function blurDepth(src,w,h,level){if(!level)return toCanvas(src,w,h);const f=2**
 function guessDepth(w,h){const c=canvasOf(w,h),x=c.getContext('2d'),g=x.createLinearGradient(0,0,0,h);
  g.addColorStop(0,'#222');g.addColorStop(.45,'#555');g.addColorStop(1,'#ddd');x.fillStyle=g;x.fillRect(0,0,w,h);return c}
 function applyPhoto(src){const sw=src.naturalWidth||src.width,shh=src.naturalHeight||src.height,s=Math.min(1,MAX/Math.max(sw,shh));
- photoW=Math.round(sw*s);photoH=Math.round(shh*s);imgAspect=photoW/photoH;if(ok)upload(0,texC,toCanvas(src,photoW,photoH));layout()}
+ photoW=Math.round(sw*s);photoH=Math.round(shh*s);imgAspect=photoW/photoH;patchSrc=toCanvas(src,512,Math.max(1,Math.round(512/imgAspect)));if(ok)upload(0,texC,toCanvas(src,photoW,photoH));layout()}
 function applyDepth(){if(!ok||!photoW)return;upload(1,texD,blurDepth(rawDepth||guessDepth(photoW,photoH),photoW,photoH,+$('sm').value));draw()}
 function loadFile(file){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('That file could not be read as an image.'));im.src=URL.createObjectURL(file)})}
 
@@ -184,12 +185,19 @@ function layout(){if(!photoW)return;const dpr=Math.min(2,devicePixelRatio||1);co
  mL.style.marginRight=gap+'px';mR.style.marginLeft=gap+'px';
  lay={hw,h,gap,dpr,single};const off=hide?mw+gap:0;dots.style.width=(pw+2*off)+'px';dots.style.display=single?'none':'';
  const[a,b]=dots.children;a.style.left=(off+hw/2)+'px';b.style.left=(off+hw*1.5+gap)+'px';flick();draw()}
-const masks=[{c:mL,r:[]},{c:mR,r:[]}];
+const masks=[{c:mL,r:[]},{c:mR,r:[]}];let patchSrc=null,maskType='photo';
 function reseed(m){const w=m.c.width,h=m.c.height;m.r=[];for(let i=0;i<60;i++){const rw=w*(.08+Math.random()*.35),rh=h*(.08+Math.random()*.35),a=Math.random()*6.2832;
- m.r.push({x:Math.random()*w-rw/2,y:Math.random()*h-rh/2,w:rw,h:rh,c:`hsl(${Math.random()*360} ${70+Math.random()*30}% ${Math.random()*100}%)`,vx:Math.cos(a),vy:Math.sin(a)})}}
+ m.r.push({x:Math.random()*w-rw/2,y:Math.random()*h-rh/2,w:rw,h:rh,sx:Math.random(),sy:Math.random(),fl:Math.random()<.5,c:`hsl(${Math.random()*360} ${70+Math.random()*30}% ${Math.random()*100}%)`,vx:Math.cos(a),vy:Math.sin(a)})}}
 function strengths(){const ct=+$('ct').value,b=+$('bal').value;return[Math.min(1,ct*(1+b)),Math.min(1,ct*(1-b))]}
-function paint(){const str=strengths();masks.forEach((m,i)=>{const x=m.c.getContext('2d'),w=m.c.width,h=m.c.height;x.fillStyle='#808080';x.fillRect(0,0,w,h);
- for(const r of m.r){x.fillStyle=r.c;x.fillRect(r.x,r.y,r.w,r.h)}if(str[i]<1){x.fillStyle=`rgba(128,128,128,${1-str[i]})`;x.fillRect(0,0,w,h)}})}
+function paint(){const str=strengths(),ph=maskType==='photo'&&patchSrc,ms=+$('ms').value;masks.forEach((m,i)=>{if(!m.r.length)return;const x=m.c.getContext('2d'),w=m.c.width,h=m.c.height;
+ if(ph){const PW=patchSrc.width,PH=patchSrc.height,sc=PW/(w/ms),bw=Math.min(PW,w*sc),bh=Math.min(PH,h*sc);
+  x.drawImage(patchSrc,m.r[0].sx*(PW-bw),m.r[0].sy*(PH-bh),bw,bh,0,0,w,h);
+  for(const r of m.r){const sw=Math.min(PW,r.w*sc),sh=Math.min(PH,r.h*sc);
+   if(r.fl){x.save();x.translate(r.x+r.w,r.y);x.scale(-1,1);x.drawImage(patchSrc,r.sx*(PW-sw),r.sy*(PH-sh),sw,sh,0,0,r.w,r.h);x.restore()}
+   else x.drawImage(patchSrc,r.sx*(PW-sw),r.sy*(PH-sh),sw,sh,r.x,r.y,r.w,r.h)}}
+ else{x.fillStyle='#808080';x.fillRect(0,0,w,h);for(const r of m.r){x.fillStyle=r.c;x.fillRect(r.x,r.y,r.w,r.h)}}
+ if(str[i]<1){x.fillStyle=`rgba(128,128,128,${1-str[i]})`;x.fillRect(0,0,w,h)}})}
+for(const[id,t]of[['mtPhoto','photo'],['mtBlock','block']])$(id).addEventListener('click',()=>{maskType=t;$('mtPhoto').setAttribute('aria-pressed',String(t==='photo'));$('mtBlock').setAttribute('aria-pressed',String(t==='block'));paint()});
 function flick(){if(mL.hidden)return;masks.forEach(reseed);paint()}
 let lastFlick=0,lastTick=performance.now();
 function tick(now){requestAnimationFrame(tick);const dt=Math.min(.05,(now-lastTick)/1000);lastTick=now;if(mL.hidden)return;
