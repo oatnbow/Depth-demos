@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stereo Pair Maker</title>
+<meta name="claude:search" content="A free-viewing stereo pair maker that turns one photo plus a grayscale depth map into side-by-side left and right eye views. Switch between parallel and cross-eyed layouts, tune separation and the screen plane, and check depth with a wiggle preview. Similar to stereoscopic 3D photo pairs and View-Master style images.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE quiet, clinical, like an optics bench
+   IDEA a stereo card: two views on a dark mount, fusion dots on top
+   PICTURE the live pair itself, large, first
+   COLOUR and TYPE graphite mount, lens-coating teal accent; Instrument Sans
+   LAYOUT pair first, controls in three cards, viewing guide last */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#101214);--ink:light-dark(#15171a,#eceef0);--mute:light-dark(#575d64,#9aa1a8);--line:light-dark(#d9d7d2,#2a2e33);--panel:light-dark(#fff,#181b1f);--acc:light-dark(#0a7a78,#3fd1c8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,48px) max(5vw,16px);max-width:1100px;margin:0 auto}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+p{margin:0 0 12px}.mute{color:var(--mute)}a{color:var(--acc)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<main class="band">
+<style>
+.mount{background:#0b0d0f;border-radius:14px;padding:18px 0 22px;margin:14px 0 10px;display:flex;flex-direction:column;align-items:center;box-shadow:0 18px 40px -22px rgba(0,0,0,.6)}
+.dots{position:relative;height:14px;margin-bottom:10px}
+.dots i{position:absolute;top:0;width:10px;height:10px;border-radius:50%;background:#eceef0;translate:-50% 0}
+#gl{display:block}
+.prow{display:flex;align-items:center;justify-content:center}.prow canvas{flex:none;display:block}
+.status{font-size:14px;color:var(--mute);min-height:1.5em}
+</style>
+<h1>Stereo Pair Maker</h1>
+<p class="mute">One photo plus its depth map becomes a left-eye and right-eye view. Free-view them and the scene fuses into 3D.</p>
+<div class="mount" id="mount"><div class="dots" id="dots"><i></i><i></i></div><div class="prow"><canvas id="mL" hidden></canvas><canvas id="gl"></canvas><canvas id="mR" hidden></canvas></div></div>
+<div class="status" id="status" aria-live="polite">Loading…</div>
+
+<style>
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+button,.file{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;position:relative}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+button:focus-visible,.file:focus-within,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:grid;grid-template-columns:5.2em 1fr 3.2em;align-items:center;gap:8px;font-size:15px}
+input[type=range]{width:100%;accent-color:var(--acc);height:44px;margin:0}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.out{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.small{font-size:14px;margin:10px 0 0}
+</style>
+<section class="ctl">
+ <div class="card"><h2>Viewing method</h2>
+  <div class="seg" role="group" aria-label="Viewing method">
+   <button id="mPar" aria-pressed="true">Parallel</button>
+   <button id="mCross" aria-pressed="false">Cross-eyed</button>
+   <button id="mWig" aria-pressed="false">Wiggle check</button>
+  </div>
+  <p class="mute small" id="modeNote"></p>
+  <label class="chk"><input type="checkbox" id="hide"> Hide side copies (flicker panels)</label>
+  <div id="hideOpts" hidden>
+   <label class="row">Flicker<input type="range" id="hz" min="3" max="15" step="1" value="10"><span class="out" id="hzO"></span></label>
+   <label class="row">Contrast<input type="range" id="ct" min="0.2" max="1" step="0.05" value="0.9"><span class="out" id="ctO"></span></label>
+   <label class="row">Mask size<input type="range" id="ms" min="1" max="1.4" step="0.02" value="1.16"><span class="out" id="msO"></span></label>
+   <label class="row">Balance<input type="range" id="bal" min="-0.5" max="0.5" step="0.05" value="0"><span class="out" id="balO"></span></label>
+   <label class="row">Drift<input type="range" id="dr" min="0" max="1" step="0.05" value="0.3"><span class="out" id="drO"></span></label>
+   <label class="row">Photo<input type="range" id="ic" min="0.5" max="1" step="0.05" value="0.85"><span class="out" id="icO"></span></label>
+   <p class="mute small">Mask size extends the panels past the copies, so small slips during eye movements stay covered. Balance strengthens the side whose copy shows more. Drift moves the patches as well as flashing them. Photo lowers the pair's contrast so the copies lose to the flicker more easily. Turn the phone sideways, and skip this mode if flashing patterns bother you.</p>
+  </div>
+ </div>
+ <div class="card"><h2>Images</h2>
+  <div class="seg">
+   <label class="file">Photo<input type="file" id="fPhoto" accept="image/*"></label>
+   <label class="file">Depth map<input type="file" id="fDepth" accept="image/*"></label>
+   <button id="demo">Sample</button>
+  </div>
+  <label class="chk"><input type="checkbox" id="inv"> Dark means near (invert)</label>
+ </div>
+ <div class="card"><h2>Tuning</h2>
+  <label class="row">Depth<input type="range" id="k" min="0" max="0.06" step="0.001" value="0.022"><span class="out" id="kO"></span></label>
+  <label class="row">Screen at<input type="range" id="fo" min="0" max="1" step="0.01" value="0.35"><span class="out" id="foO"></span></label>
+  <label class="row">Pair size<input type="range" id="sz" min="40" max="100" step="1" value="100"><span class="out" id="szO"></span></label>
+  <label class="row">Smooth<input type="range" id="sm" min="0" max="4" step="1" value="2"><span class="out" id="smO"></span></label>
+  <p class="mute small">“Screen at” is the depth that sits on the glass. Lower it and more of the scene floats out toward you; raise it and the scene sinks back behind the screen, which is easier on the eyes.</p>
+ </div>
+</section>
+
+<style>
+.notes{margin-top:28px;max-width:68ch}
+.notes h2{font-size:20px;margin:22px 0 6px}
+.notes ol{padding-left:1.3em;margin:0 0 12px}.notes li{margin-bottom:6px}
+</style>
+<section class="notes">
+ <h2>Parallel viewing (relaxed, like Magic Eye)</h2>
+ <ol>
+  <li>Hold the phone upright about 30–40 cm away, with Pair size so the two dots are no wider apart than your eyes (about 6 cm).</li>
+  <li>Look “through” the screen as if at something far behind it. The two dots drift and become three.</li>
+  <li>Hold the middle dot steady; the middle image comes into 3D. Let focus sharpen slowly.</li>
+ </ol>
+ <h2>Cross-eyed viewing (works at any size)</h2>
+ <ol>
+  <li>Hold a fingertip halfway between your eyes and the screen and look at it.</li>
+  <li>Slide the finger closer or farther until the two dots behind it become three, then drop the finger and keep the middle one.</li>
+  <li>Turn the phone sideways for a bigger image; cross-eyed has no size limit.</li>
+ </ol>
+ <p>If depth looks inside-out, you're using the other method: switch the button. Wiggle check flips between the two views so you can see the depth without fusing. To keep a pair, take a screenshot.</p>
+ <h2>Hiding the side copies</h2>
+ <p>Each leftover copy is one eye seeing the other eye's image. With the flicker panels on, that copy lands where the other eye is looking at a rapidly changing pattern, and the brain tends to suppress the calm image in favour of the flicker. Vision researchers call this continuous flash suppression. Raise contrast or adjust the rate (around 8–12 Hz is typical) if copies still show; lower them if the flicker is distracting. How well it works varies from person to person.</p>
+ <h2>Getting a depth map</h2>
+ <p>Run your photo through the <a href="https://huggingface.co/spaces/depth-anything/Depth-Anything-V2">Depth Anything V2 demo</a>, save the grayscale result, and load it under Depth map. Bright means near. Without one, the page guesses with a top-to-bottom gradient, which only suits landscapes.</p>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const cv=$('gl'),mount=$('mount'),dots=$('dots'),say=s=>{$('status').textContent=s};const mL=$('mL'),mR=$('mR');
+let mode='par',imgAspect=1,photoW=0,photoH=0,rawDepth=null,ok=false,lay={hw:0,h:0,gap:0,dpr:1,single:false};
+const U={};let texC,texD;
+const gl=cv.getContext('webgl',{antialias:false,premultipliedAlpha:false,preserveDrawingBuffer:true});
+const vs='attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
+const fs=`precision highp float;varying vec2 v;
+uniform sampler2D uC;uniform sampler2D uD;uniform float uE;uniform float uK;uniform float uF;uniform float uInv;uniform float uZ;uniform float uCt;
+float dep(vec2 q){float d=texture2D(uD,q).r;return mix(d,1.-d,uInv);}
+void main(){vec2 b=(v-.5)*uZ+.5;vec2 q=b;
+for(int i=0;i<12;i++){vec2 n=b+vec2(uE,0.)*(dep(q)-uF)*uK;q=mix(q,n,.6);}
+vec3 c=texture2D(uC,clamp(q,0.,1.)).rgb;gl_FragColor=vec4(mix(vec3(.5),c,uCt),1.);}`;
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o}
+function mkTex(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+ for(const[p,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,p,v);return t}
+function upload(unit,tex,src){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src)}
+if(!gl)say('WebGL is not available in this browser, so the pair cannot draw.');
+else try{
+ const prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,vs));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);gl.useProgram(prog);
+ const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+ const loc=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+ for(const n of['uC','uD','uE','uK','uF','uInv','uZ','uCt'])U[n]=gl.getUniformLocation(prog,n);
+ texC=mkTex();texD=mkTex();gl.uniform1i(U.uC,0);gl.uniform1i(U.uD,1);ok=true;
+}catch(e){say('WebGL setup failed: '+e.message)}
+
+const MAX=2048;
+function canvasOf(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+function toCanvas(src,w,h){const c=canvasOf(w,h);c.getContext('2d').drawImage(src,0,0,w,h);return c}
+function blurDepth(src,w,h,level){if(!level)return toCanvas(src,w,h);const f=2**(level+1);
+ const small=toCanvas(src,Math.max(8,Math.round(w/f)),Math.max(8,Math.round(h/f)));
+ const c=canvasOf(w,h),x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(small,0,0,w,h);return c}
+function guessDepth(w,h){const c=canvasOf(w,h),x=c.getContext('2d'),g=x.createLinearGradient(0,0,0,h);
+ g.addColorStop(0,'#222');g.addColorStop(.45,'#555');g.addColorStop(1,'#ddd');x.fillStyle=g;x.fillRect(0,0,w,h);return c}
+function applyPhoto(src){const sw=src.naturalWidth||src.width,shh=src.naturalHeight||src.height,s=Math.min(1,MAX/Math.max(sw,shh));
+ photoW=Math.round(sw*s);photoH=Math.round(shh*s);imgAspect=photoW/photoH;if(ok)upload(0,texC,toCanvas(src,photoW,photoH));layout()}
+function applyDepth(){if(!ok||!photoW)return;upload(1,texD,blurDepth(rawDepth||guessDepth(photoW,photoH),photoW,photoH,+$('sm').value));draw()}
+function loadFile(file){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('That file could not be read as an image.'));im.src=URL.createObjectURL(file)})}
+
+function makeDemo(){const W=1200,H=1000,C=canvasOf(W,H),D=canvasOf(W,H),c=C.getContext('2d'),d=D.getContext('2d');
+ let seed=11;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+ let g=c.createLinearGradient(0,0,0,H*.62);g.addColorStop(0,'#1d3b5a');g.addColorStop(1,'#f0b27a');c.fillStyle=g;c.fillRect(0,0,W,H);
+ d.fillStyle='#000';d.fillRect(0,0,W,H);
+ c.fillStyle='#ffe2a8';c.beginPath();c.arc(W*.7,H*.38,64,0,7);c.fill();
+ const both=(dr,cf,df)=>{for(const[x,f]of[[c,cf],[d,df]]){x.fillStyle=f;x.beginPath();dr(x);x.fill()}};
+ const ridge=(y0,amp,fr,cf,df)=>{const pts=[];for(let x=0;x<=W;x+=20)pts.push([x,y0-amp*(Math.sin(x*fr+y0)*.6+Math.sin(x*fr*2.3+1)*.3+rnd()*.08)]);
+  both(x=>{x.moveTo(0,H);for(const[px,py]of pts)x.lineTo(px,py);x.lineTo(W,H);x.closePath()},cf,df)};
+ ridge(H*.52,120,.006,'#6b5a7a','#262626');ridge(H*.62,80,.01,'#3f4a63','#474747');
+ const gd=d.createLinearGradient(0,H*.68,0,H);gd.addColorStop(0,'#6a6a6a');gd.addColorStop(1,'#c4c4c4');
+ const gc=c.createLinearGradient(0,H*.68,0,H);gc.addColorStop(0,'#2e4a45');gc.addColorStop(1,'#1d302b');
+ ridge(H*.72,45,.015,gc,gd);
+ const trees=[];for(let i=0;i<16;i++)trees.push([rnd()*W,H*.76+rnd()*H*.2]);trees.sort((a,b)=>a[1]-b[1]);
+ for(const[tx,ty]of trees){const s=(ty-H*.6)/(H*.4),h=100+s*240,w=h*.38,dv=Math.round(110+s*130);
+  both(x=>{x.moveTo(tx,ty-h);x.lineTo(tx+w/2,ty);x.lineTo(tx-w/2,ty);x.closePath();x.rect(tx-w*.06,ty-2,w*.12,h*.12)},`hsl(${150+s*20} 35% ${24-s*9}%)`,`rgb(${dv},${dv},${dv})`)}
+ const fgc=c.createLinearGradient(0,H*.82,0,H);fgc.addColorStop(0,'#2b3b22');fgc.addColorStop(1,'#141a10');
+ const fgd=d.createLinearGradient(0,H*.82,0,H);fgd.addColorStop(0,'#d8d8d8');fgd.addColorStop(1,'#fff');
+ both(x=>{x.moveTo(0,H);x.lineTo(0,H*.88);x.quadraticCurveTo(W*.3,H*.82,W*.55,H*.93);x.quadraticCurveTo(W*.8,H,W,H*.9);x.lineTo(W,H);x.closePath()},fgc,fgd);
+ return{C,D}}
+function loadDemo(){const s=makeDemo();rawDepth=s.D;$('inv').checked=false;applyPhoto(s.C);applyDepth();say('Sample scene loaded. Try viewing it, or load your own photo and depth map.')}
+
+// layout: pair width from the mount, height from the photo's shape
+function layout(){if(!photoW)return;const dpr=Math.min(2,devicePixelRatio||1);const avail=mount.clientWidth-24;
+ const single=mode==='wig',hide=!single&&$('hide').checked,gap=single?0:Math.max(6,Math.round(avail*.02)),ms=hide?+$('ms').value:1;let pw=avail*(+$('sz').value)/100;
+ let hw=single?pw*.6:hide?(pw-gap*3)/(2+2*ms):(pw-gap)/2,h=hw/imgAspect;const maxH=window.innerHeight*.7;if(h*ms>maxH){h=maxH/ms;hw=h*imgAspect}
+ pw=single?hw:hw*2+gap;cv.style.width=pw+'px';cv.style.height=h+'px';cv.width=Math.round(pw*dpr);cv.height=Math.round(h*dpr);
+ const mw=hw*ms,mh=h*ms;
+ for(const m of[mL,mR]){m.hidden=!hide;m.style.width=mw+'px';m.style.height=mh+'px';m.width=Math.max(1,Math.round(mw/2));m.height=Math.max(1,Math.round(mh/2))}
+ mL.style.marginRight=gap+'px';mR.style.marginLeft=gap+'px';
+ lay={hw,h,gap,dpr,single};const off=hide?mw+gap:0;dots.style.width=(pw+2*off)+'px';dots.style.display=single?'none':'';
+ const[a,b]=dots.children;a.style.left=(off+hw/2)+'px';b.style.left=(off+hw*1.5+gap)+'px';flick();draw()}
+const masks=[{c:mL,r:[]},{c:mR,r:[]}];
+function reseed(m){const w=m.c.width,h=m.c.height;m.r=[];for(let i=0;i<60;i++){const rw=w*(.08+Math.random()*.35),rh=h*(.08+Math.random()*.35),a=Math.random()*6.2832;
+ m.r.push({x:Math.random()*w-rw/2,y:Math.random()*h-rh/2,w:rw,h:rh,c:`hsl(${Math.random()*360} ${70+Math.random()*30}% ${Math.random()*100}%)`,vx:Math.cos(a),vy:Math.sin(a)})}}
+function strengths(){const ct=+$('ct').value,b=+$('bal').value;return[Math.min(1,ct*(1+b)),Math.min(1,ct*(1-b))]}
+function paint(){const str=strengths();masks.forEach((m,i)=>{const x=m.c.getContext('2d'),w=m.c.width,h=m.c.height;x.fillStyle='#808080';x.fillRect(0,0,w,h);
+ for(const r of m.r){x.fillStyle=r.c;x.fillRect(r.x,r.y,r.w,r.h)}if(str[i]<1){x.fillStyle=`rgba(128,128,128,${1-str[i]})`;x.fillRect(0,0,w,h)}})}
+function flick(){if(mL.hidden)return;masks.forEach(reseed);paint()}
+let lastFlick=0,lastTick=performance.now();
+function tick(now){requestAnimationFrame(tick);const dt=Math.min(.05,(now-lastTick)/1000);lastTick=now;if(mL.hidden)return;
+ if(now-lastFlick>=1000/+$('hz').value){lastFlick=now;flick();return}
+ const dr=+$('dr').value;if(dr>0){for(const m of masks){const sp=dr*m.c.width*.6*dt;for(const r of m.r){r.x+=r.vx*sp;r.y+=r.vy*sp}}paint()}}
+$('hide').addEventListener('change',()=>{$('hideOpts').hidden=!$('hide').checked;layout()});
+const ro=new ResizeObserver(layout);ro.observe(mount);
+
+let wigEye=-1;
+function drawEye(eye,x){const{dpr,hw,h}=lay;gl.viewport(Math.round(x*dpr),0,Math.round(hw*dpr),Math.round(h*dpr));gl.uniform1f(U.uE,eye);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+function draw(){if(!ok||!photoW||!lay.hw)return;const k=+$('k').value;
+ gl.clearColor(.043,.051,.059,1);gl.clear(gl.COLOR_BUFFER_BIT);
+ gl.uniform1f(U.uK,k);gl.uniform1f(U.uF,+$('fo').value);gl.uniform1f(U.uInv,$('inv').checked?1:0);gl.uniform1f(U.uZ,1/(1+2.2*k));gl.uniform1f(U.uCt,!lay.single&&$('hide').checked?+$('ic').value:1);
+ if(lay.single){drawEye(wigEye,0);return}
+ const L=-1,R=1;const[a,b]=mode==='cross'?[R,L]:[L,R];drawEye(a,0);drawEye(b,lay.hw+lay.gap)}
+let wigTimer=0;
+const btns={par:$('mPar'),cross:$('mCross'),wig:$('mWig')};
+const notes={par:'Left image is the left eye’s view. Look through the screen until the dots become three.',cross:'Images are swapped for crossing your eyes. Cross until the dots become three.',wig:'The two views alternate so you can see the depth without fusing. Use it to tune, then switch back.'};
+function setMode(m){mode=m;for(const n in btns)btns[n].setAttribute('aria-pressed',String(n===m));$('modeNote').textContent=notes[m];
+ clearInterval(wigTimer);if(m==='wig'&&!matchMedia('(prefers-reduced-motion: reduce)').matches)wigTimer=setInterval(()=>{wigEye=-wigEye;draw()},140);layout()}
+btns.par.addEventListener('click',()=>setMode('par'));btns.cross.addEventListener('click',()=>setMode('cross'));btns.wig.addEventListener('click',()=>setMode('wig'));
+
+$('fPhoto').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const im=await loadFile(f);rawDepth=null;applyPhoto(im);applyDepth();say('Photo loaded. Depth is a rough guess until you add a depth map.')}catch(err){say(err.message)}});
+$('fDepth').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const im=await loadFile(f);rawDepth=im;applyDepth();const da=im.naturalWidth/im.naturalHeight;
+  say(Math.abs(da-imgAspect)/imgAspect>.03?'Depth map loaded, but its shape differs from the photo, so it is stretched to fit. Use the map made from this exact photo.':'Depth map loaded. Tune Depth and Screen at, then view.')}catch(err){say(err.message)}});
+$('demo').addEventListener('click',loadDemo);
+$('inv').addEventListener('change',draw);
+for(const[i,o,fmt,fn]of[['k','kO',v=>(v*100).toFixed(1),draw],['fo','foO',v=>Math.round(v*100)+'%',draw],['sz','szO',v=>v+'%',layout],['sm','smO',v=>String(v),applyDepth],['hz','hzO',v=>v+' Hz',()=>{}],['ct','ctO',v=>Math.round(v*100)+'%',paint],['ms','msO',v=>Math.round(v*100)+'%',layout],['bal','balO',v=>v>0?'L+'+Math.round(v*100):v<0?'R+'+Math.round(-v*100):'even',paint],['dr','drO',v=>Math.round(v*100)+'%',()=>{}],['ic','icO',v=>Math.round(v*100)+'%',draw]]){
+ const u=()=>{$(o).textContent=fmt(+$(i).value)};$(i).addEventListener('input',()=>{u();fn()});u()}
+
+requestAnimationFrame(tick);setMode('par');if(ok)loadDemo();
+}
+</script>
+</body></html>
