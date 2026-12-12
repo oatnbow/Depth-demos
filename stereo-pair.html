@@ -63,12 +63,12 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px;margin:0}
   <div id="hideOpts" hidden>
    <div class="seg" role="group" aria-label="Mask type" style="margin-bottom:4px"><button id="mtPhoto" aria-pressed="true">Photo masks</button><button id="mtBlock" aria-pressed="false">Color blocks</button></div>
    <label class="row">Flicker<input type="range" id="hz" min="3" max="15" step="1" value="10"><span class="out" id="hzO"></span></label>
-   <label class="row">Contrast<input type="range" id="ct" min="0.2" max="1" step="0.05" value="0.9"><span class="out" id="ctO"></span></label>
+   <label class="row">Contrast<input type="range" id="ct" min="0.2" max="1.6" step="0.05" value="1"><span class="out" id="ctO"></span></label>
    <label class="row">Mask size<input type="range" id="ms" min="1" max="1.4" step="0.02" value="1.16"><span class="out" id="msO"></span></label>
    <label class="row">Balance<input type="range" id="bal" min="-0.5" max="0.5" step="0.05" value="0"><span class="out" id="balO"></span></label>
    <label class="row">Drift<input type="range" id="dr" min="0" max="1" step="0.05" value="0.3"><span class="out" id="drO"></span></label>
    <label class="row">Photo<input type="range" id="ic" min="0.5" max="1" step="0.05" value="0.85"><span class="out" id="icO"></span></label>
-   <p class="mute small">Photo masks are cut from random patches of your own picture, so they share its colors and texture, which tends to suppress the copies harder than plain color blocks. Mask size extends the panels past the copies, so small slips during eye movements stay covered. Balance strengthens the side whose copy shows more. Drift moves the patches as well as flashing them. Photo lowers the pair's contrast so the copies lose to the flicker more easily. Turn the phone sideways, and skip this mode if flashing patterns bother you.</p>
+   <p class="mute small">Contrast above 100% punches up the photo masks' brightness range and saturation while keeping their own colors. Photo masks are cut from random patches of your own picture, so they share its colors and texture, which tends to suppress the copies harder than plain color blocks. Mask size extends the panels past the copies, so small slips during eye movements stay covered. Balance strengthens the side whose copy shows more. Drift moves the patches as well as flashing them. Photo lowers the pair's contrast so the copies lose to the flicker more easily. Turn the phone sideways, and skip this mode if flashing patterns bother you.</p>
   </div>
  </div>
  <div class="card"><h2>Images</h2>
@@ -150,7 +150,7 @@ function blurDepth(src,w,h,level){if(!level)return toCanvas(src,w,h);const f=2**
 function guessDepth(w,h){const c=canvasOf(w,h),x=c.getContext('2d'),g=x.createLinearGradient(0,0,0,h);
  g.addColorStop(0,'#222');g.addColorStop(.45,'#555');g.addColorStop(1,'#ddd');x.fillStyle=g;x.fillRect(0,0,w,h);return c}
 function applyPhoto(src){const sw=src.naturalWidth||src.width,shh=src.naturalHeight||src.height,s=Math.min(1,MAX/Math.max(sw,shh));
- photoW=Math.round(sw*s);photoH=Math.round(shh*s);imgAspect=photoW/photoH;patchSrc=toCanvas(src,512,Math.max(1,Math.round(512/imgAspect)));if(ok)upload(0,texC,toCanvas(src,photoW,photoH));layout()}
+ photoW=Math.round(sw*s);photoH=Math.round(shh*s);imgAspect=photoW/photoH;patchSrc=toCanvas(src,512,Math.max(1,Math.round(512/imgAspect)));patchBoost=boost(patchSrc);if(ok)upload(0,texC,toCanvas(src,photoW,photoH));layout()}
 function applyDepth(){if(!ok||!photoW)return;upload(1,texD,blurDepth(rawDepth||guessDepth(photoW,photoH),photoW,photoH,+$('sm').value));draw()}
 function loadFile(file){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('That file could not be read as an image.'));im.src=URL.createObjectURL(file)})}
 
@@ -181,20 +181,24 @@ function layout(){if(!photoW)return;const dpr=Math.min(2,devicePixelRatio||1);co
  let hw=single?pw*.6:hide?(pw-gap*3)/(2+2*ms):(pw-gap)/2,h=hw/imgAspect;const maxH=window.innerHeight*.7;if(h*ms>maxH){h=maxH/ms;hw=h*imgAspect}
  pw=single?hw:hw*2+gap;cv.style.width=pw+'px';cv.style.height=h+'px';cv.width=Math.round(pw*dpr);cv.height=Math.round(h*dpr);
  const mw=hw*ms,mh=h*ms;
- for(const m of[mL,mR]){m.hidden=!hide;m.style.width=mw+'px';m.style.height=mh+'px';m.width=Math.max(1,Math.round(mw/2));m.height=Math.max(1,Math.round(mh/2))}
- mL.style.marginRight=gap+'px';mR.style.marginLeft=gap+'px';
+ const mw2=mw+gap;for(const m of[mL,mR]){m.hidden=!hide;m.style.width=mw2+'px';m.style.height=mh+'px';m.width=Math.max(1,Math.round(mw2/2));m.height=Math.max(1,Math.round(mh/2))}
+ mL.style.marginRight='0px';mR.style.marginLeft='0px';
  lay={hw,h,gap,dpr,single};const off=hide?mw+gap:0;dots.style.width=(pw+2*off)+'px';dots.style.display=single?'none':'';
  const[a,b]=dots.children;a.style.left=(off+hw/2)+'px';b.style.left=(off+hw*1.5+gap)+'px';flick();draw()}
-const masks=[{c:mL,r:[]},{c:mR,r:[]}];let patchSrc=null,maskType='photo';
+const masks=[{c:mL,r:[]},{c:mR,r:[]}];let patchSrc=null,patchBoost=null,maskType='photo';
+function boost(c){const o=canvasOf(c.width,c.height),x=o.getContext('2d');x.drawImage(c,0,0);const d=x.getImageData(0,0,c.width,c.height),a=d.data;let M=0;
+ for(let i=0;i<a.length;i+=4)M+=.299*a[i]+.587*a[i+1]+.114*a[i+2];M/=a.length/4;
+ for(let i=0;i<a.length;i+=4){const L=.299*a[i]+.587*a[i+1]+.114*a[i+2],nL=M+(L-M)*1.7;for(let k=0;k<3;k++)a[i+k]=Math.max(0,Math.min(255,nL+(a[i+k]-L)*1.5))}
+ x.putImageData(d,0,0);return o}
 function reseed(m){const w=m.c.width,h=m.c.height;m.r=[];for(let i=0;i<60;i++){const rw=w*(.08+Math.random()*.35),rh=h*(.08+Math.random()*.35),a=Math.random()*6.2832;
  m.r.push({x:Math.random()*w-rw/2,y:Math.random()*h-rh/2,w:rw,h:rh,sx:Math.random(),sy:Math.random(),fl:Math.random()<.5,c:`hsl(${Math.random()*360} ${70+Math.random()*30}% ${Math.random()*100}%)`,vx:Math.cos(a),vy:Math.sin(a)})}}
-function strengths(){const ct=+$('ct').value,b=+$('bal').value;return[Math.min(1,ct*(1+b)),Math.min(1,ct*(1-b))]}
-function paint(){const str=strengths(),ph=maskType==='photo'&&patchSrc,ms=+$('ms').value;masks.forEach((m,i)=>{if(!m.r.length)return;const x=m.c.getContext('2d'),w=m.c.width,h=m.c.height;
+function strengths(){const ct=+$('ct').value,b=+$('bal').value;return[Math.min(1.6,ct*(1+b)),Math.min(1.6,ct*(1-b))]}
+function paint(){const str=strengths(),ph=maskType==='photo'&&patchSrc,ms=+$('ms').value;masks.forEach((m,i)=>{if(!m.r.length)return;const x=m.c.getContext('2d'),w=m.c.width,h=m.c.height,bA=Math.max(0,(str[i]-1)/.6),dI=(...a)=>{x.drawImage(patchSrc,...a);if(bA>0&&patchBoost){x.globalAlpha=bA;x.drawImage(patchBoost,...a);x.globalAlpha=1}};
  if(ph){const PW=patchSrc.width,PH=patchSrc.height,sc=PW/(w/ms),bw=Math.min(PW,w*sc),bh=Math.min(PH,h*sc);
-  x.drawImage(patchSrc,m.r[0].sx*(PW-bw),m.r[0].sy*(PH-bh),bw,bh,0,0,w,h);
+  dI(m.r[0].sx*(PW-bw),m.r[0].sy*(PH-bh),bw,bh,0,0,w,h);
   for(const r of m.r){const sw=Math.min(PW,r.w*sc),sh=Math.min(PH,r.h*sc);
-   if(r.fl){x.save();x.translate(r.x+r.w,r.y);x.scale(-1,1);x.drawImage(patchSrc,r.sx*(PW-sw),r.sy*(PH-sh),sw,sh,0,0,r.w,r.h);x.restore()}
-   else x.drawImage(patchSrc,r.sx*(PW-sw),r.sy*(PH-sh),sw,sh,r.x,r.y,r.w,r.h)}}
+   if(r.fl){x.save();x.translate(r.x+r.w,r.y);x.scale(-1,1);dI(r.sx*(PW-sw),r.sy*(PH-sh),sw,sh,0,0,r.w,r.h);x.restore()}
+   else dI(r.sx*(PW-sw),r.sy*(PH-sh),sw,sh,r.x,r.y,r.w,r.h)}}
  else{x.fillStyle='#808080';x.fillRect(0,0,w,h);for(const r of m.r){x.fillStyle=r.c;x.fillRect(r.x,r.y,r.w,r.h)}}
  if(str[i]<1){x.fillStyle=`rgba(128,128,128,${1-str[i]})`;x.fillRect(0,0,w,h)}})}
 for(const[id,t]of[['mtPhoto','photo'],['mtBlock','block']])$(id).addEventListener('click',()=>{maskType=t;$('mtPhoto').setAttribute('aria-pressed',String(t==='photo'));$('mtBlock').setAttribute('aria-pressed',String(t==='block'));paint()});
