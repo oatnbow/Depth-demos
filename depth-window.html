@@ -3,23 +3,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Depth Window</title>
-<meta name="claude:search" content="A photo-to-3D viewer that turns a picture plus a grayscale depth map into a window you can look around in. Drag across the image, let the viewpoint orbit, or use front-camera head tracking to see motion-parallax depth without glasses. Similar to 3D photo effects and head-coupled perspective demos.">
+<meta name="claude:search" content="A photo-to-3D viewer that turns a picture and its depth map into a window you can look around in, with an optional layered mode: the subject is cut out and drawn in front of an AI-filled background plate so it can slide without smearing. Drag, orbit, or use front-camera head tracking. Similar to Facebook 3D photos, 3D photo inpainting and head-coupled perspective demos.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE quiet, clinical, like an optics bench
-   IDEA a viewing window: the photo is the scene behind the glass
+   IDEA a viewing window: the photo is the scene behind the glass, now in layers
    PICTURE the live 3D stage, large, first
    COLOUR and TYPE graphite ground, lens-coating teal accent; Instrument Sans
-   LAYOUT stage first, three control cards below, notes last */
+   LAYOUT stage first, four control cards below, notes last */
 :root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#101214);--ink:light-dark(#15171a,#eceef0);--mute:light-dark(#575d64,#9aa1a8);--line:light-dark(#d9d7d2,#2a2e33);--panel:light-dark(#fff,#181b1f);--acc:light-dark(#0a7a78,#3fd1c8)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
 .band{padding:clamp(20px,4vw,48px) max(5vw,16px);max-width:1100px;margin:0 auto}
 h1{font-size:clamp(30px,6vw,46px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
-p{margin:0 0 12px}.mute{color:var(--mute)}
-a{color:var(--acc)}
+p{margin:0 0 12px}.mute{color:var(--mute)}a{color:var(--acc)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
 <main class="band">
@@ -32,7 +31,7 @@ a{color:var(--acc)}
 .status{font-size:14px;color:var(--mute);min-height:1.5em}
 </style>
 <h1>Depth Window</h1>
-<p class="mute">Move your viewpoint and the photo answers with parallax, as if you were looking through a window.</p>
+<p class="mute">Move your viewpoint and the photo answers with parallax, as if you were looking through a window. Add a background plate and the subject becomes its own layer.</p>
 <div class="stage" id="stage"><canvas id="gl"></canvas><video id="cam" playsinline muted></video><div class="ret" id="ret"></div></div>
 <div class="status" id="status" aria-live="polite">Loading…</div>
 
@@ -45,7 +44,7 @@ button,.file{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-r
 button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
 .file input{position:absolute;opacity:0;width:1px;height:1px}
 button:focus-visible,.file:focus-within,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.row{display:grid;grid-template-columns:4.5em 1fr 3em;align-items:center;gap:8px;font-size:15px}
+.row{display:grid;grid-template-columns:5em 1fr 3em;align-items:center;gap:8px;font-size:15px}
 input[type=range]{width:100%;accent-color:var(--acc);height:44px;margin:0}
 .chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
 .chk input{width:20px;height:20px;accent-color:var(--acc)}
@@ -71,26 +70,42 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px;margin:0}
   <label class="chk"><input type="checkbox" id="inv"> Dark means near (invert)</label>
   <label class="chk"><input type="checkbox" id="showD"> Show depth map</label>
  </div>
+ <div class="card"><h2>Layers</h2>
+  <div class="seg">
+   <label class="file">Background plate<input type="file" id="fPlate" accept="image/*"></label>
+   <label class="file">Background depth<input type="file" id="fBgD" accept="image/*"></label>
+  </div>
+  <label class="chk"><input type="checkbox" id="useL" disabled> Use layers</label>
+  <label class="chk"><input type="checkbox" id="showCut"> Show cutout</label>
+  <label class="row">Cutout<input type="range" id="thr" min="6" max="80" step="1" value="28"><span class="out" id="thrO"></span></label>
+  <p class="mute small">The plate is your photo with the subject erased. The page finds the subject by comparing the two. Background depth is optional.</p>
+ </div>
  <div class="card"><h2>Tuning</h2>
-  <label class="row">Depth<input type="range" id="k" min="0" max="0.12" step="0.002" value="0.045"><span class="out" id="kO"></span></label>
+  <label class="row">Depth<input type="range" id="k" min="0" max="0.2" step="0.002" value="0.05"><span class="out" id="kO"></span></label>
   <label class="row">Focus<input type="range" id="fo" min="0" max="1" step="0.01" value="0.5"><span class="out" id="foO"></span></label>
   <label class="row">Smooth<input type="range" id="sm" min="0" max="4" step="1" value="2"><span class="out" id="smO"></span></label>
-  <p class="mute small">Focus sets which depth stays pinned to the screen. Smooth softens the depth map so edges stretch instead of tearing.</p>
+  <p class="mute small">Focus sets which depth stays pinned to the screen. With layers on you can push Depth much further before edges break.</p>
  </div>
 </section>
 
 <style>
 .notes{margin-top:28px;max-width:68ch}
 .notes h2{font-size:20px;margin:22px 0 6px}
+.notes ol{padding-left:1.3em;margin:0 0 12px}.notes li{margin-bottom:6px}
 </style>
 <section class="notes">
+ <h2>Layers: the Clean Up method</h2>
+ <ol>
+  <li>In your Photos app, duplicate the photo. Open the copy, tap Edit, choose Clean Up, and circle the subject to erase it (on Android or older iPhones, Magic Eraser in Google Photos does the same). Save without cropping.</li>
+  <li>Load the original as <b>Photo</b>, its depth map as <b>Depth map</b>, and the erased copy as <b>Background plate</b>.</li>
+  <li>Tick <b>Show cutout</b> and adjust <b>Cutout</b> until the teal tint covers just the subject. Then untick it and raise Depth.</li>
+  <li>Optional: run the erased copy through the depth tool too and load it as <b>Background depth</b>. Otherwise the page fills the background's depth behind the subject from its surroundings.</li>
+ </ol>
+ <p>The sample has a signpost and shrub on their own layer. Untick <b>Use layers</b> to compare: without them, their edges smear across the hills.</p>
  <h2>Getting a depth map</h2>
- <p>A depth map is a grayscale copy of your photo where bright means near and dark means far. The easiest source is an AI depth estimator: open the <a href="https://huggingface.co/spaces/depth-anything/Depth-Anything-V2">Depth Anything V2 demo</a> in your phone's browser, upload the same photo, save the grayscale result, then load it here under <b>Depth map</b>. If it comes out reversed, tick <b>Invert</b>.</p>
- <p>Until you add one, the page guesses depth with a top-to-bottom gradient. That only suits landscapes.</p>
+ <p>Open the <a href="https://huggingface.co/spaces/depth-anything/Depth-Anything-V2">Depth Anything V2 demo</a>, upload the photo, and save the grayscale result. Bright means near. If it comes out reversed, tick Invert.</p>
  <h2>About head tracking</h2>
- <p>Head tracking uses the front camera and a face-landmark model to follow the point between your eyes, then moves the viewpoint to match. This viewer doesn't allow camera access, so here the button will say it's blocked. The same page works once it's opened from its own https address, for example GitHub Pages, in Safari or Chrome. Drag and Orbit use the same rendering.</p>
- <h2>How it works</h2>
- <p>Each pixel is shifted by its distance from the focus depth multiplied by your viewpoint offset, so near things slide against far ones. This is motion parallax, a depth cue that works with one eye. That's why the effect reads as 3D without glasses, and why it only works for one viewer at a time.</p>
+ <p>Head tracking uses the front camera and a face-landmark model to follow the point between your eyes. It works when the page is opened from its own https address; the Claude viewer blocks the camera, so use Drag or Orbit there. Close one eye for a much stronger effect: with both open, your binocular vision keeps reporting a flat screen.</p>
 </section>
 </main>
 
@@ -101,37 +116,41 @@ const cv=$('gl'),st=$('stage'),ret=$('ret'),video=$('cam');
 const say=s=>{$('status').textContent=s};
 const clamp=v=>Math.max(-1.3,Math.min(1.3,v));
 let mode='drag',dragging=false;const head={x:0,y:0},target={x:0,y:0};const t0=performance.now();
-let imgAspect=1,photoW=0,photoH=0,rawDepth=null,ok=false;
-const U={};let texC,texD;
+let imgAspect=1,photoW=0,photoH=0,ok=false,layered=false,photo=null,plate=null,depthImg=null,bgDepthImg=null;
+const U={};let texC,texP,texD1,texDbg,texDfg,texM;
 const gl=cv.getContext('webgl',{antialias:false,premultipliedAlpha:false});
 
 const vs='attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
 const fs=`precision highp float;varying vec2 v;
-uniform sampler2D uC;uniform sampler2D uD;uniform vec2 uH;uniform vec2 uFit;
-uniform float uK;uniform float uF;uniform float uInv;uniform float uZ;uniform float uShow;
+uniform sampler2D uC;uniform sampler2D uD;uniform sampler2D uM;uniform vec2 uH;uniform vec2 uFit;
+uniform float uK;uniform float uF;uniform float uInv;uniform float uZ;uniform float uShow;uniform float uMode;uniform float uTint;
 float dep(vec2 q){float d=texture2D(uD,q).r;return mix(d,1.-d,uInv);}
 void main(){vec2 b=(v-.5)*uFit*uZ+.5;vec2 q=b;
 for(int i=0;i<10;i++){vec2 n=b+uH*(dep(q)-uF)*uK;q=mix(q,n,.6);}
 q=clamp(q,0.,1.);vec3 c=texture2D(uC,q).rgb;
 if(uShow>.5)c=vec3(dep(q));
-gl_FragColor=vec4(c,1.);}`;
+float a=1.;if(uMode>1.5){a=texture2D(uM,q).r;if(uTint>.5)c=mix(c,vec3(.25,.85,.8),.45);}
+gl_FragColor=vec4(c*a,a);}`;
 
 function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o}
 function mkTex(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
- for(const[p,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,p,v);return t}
-function upload(unit,tex,src){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src)}
+ for(const[p,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,p,v);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));return t}
+function bind(unit,tex){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex)}
+function upload(tex,src){bind(0,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src)}
 
 if(!gl)say('WebGL is not available in this browser, so the 3D view cannot draw.');
 else try{
  const prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,vs));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);gl.useProgram(prog);
  const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
  const loc=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
- for(const n of['uC','uD','uH','uFit','uK','uF','uInv','uZ','uShow'])U[n]=gl.getUniformLocation(prog,n);
- texC=mkTex();texD=mkTex();gl.uniform1i(U.uC,0);gl.uniform1i(U.uD,1);ok=true;
+ for(const n of['uC','uD','uM','uH','uFit','uK','uF','uInv','uZ','uShow','uMode','uTint'])U[n]=gl.getUniformLocation(prog,n);
+ texC=mkTex();texP=mkTex();texD1=mkTex();texDbg=mkTex();texDfg=mkTex();texM=mkTex();
+ gl.uniform1i(U.uC,0);gl.uniform1i(U.uD,1);gl.uniform1i(U.uM,2);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);ok=true;
 }catch(e){say('WebGL setup failed: '+e.message)}
 
-// image prep
-const MAX=2048;
+// ---- image helpers
+const MAX=2048,WORK=640;
 function canvasOf(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
 function toCanvas(src,w,h){const c=canvasOf(w,h);c.getContext('2d').drawImage(src,0,0,w,h);return c}
 function blurDepth(src,w,h,level){if(!level)return toCanvas(src,w,h);const f=2**(level+1);
@@ -139,35 +158,78 @@ function blurDepth(src,w,h,level){if(!level)return toCanvas(src,w,h);const f=2**
  const c=canvasOf(w,h),x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(small,0,0,w,h);return c}
 function guessDepth(w,h){const c=canvasOf(w,h),x=c.getContext('2d'),g=x.createLinearGradient(0,0,0,h);
  g.addColorStop(0,'#222');g.addColorStop(.45,'#555');g.addColorStop(1,'#ddd');x.fillStyle=g;x.fillRect(0,0,w,h);return c}
+function pixels(src,w,h){return toCanvas(src,w,h).getContext('2d').getImageData(0,0,w,h).data}
+function gray(src,w,h){const p=pixels(src,w,h),a=new Float32Array(w*h);for(let i=0;i<a.length;i++)a[i]=p[i*4]/255;return a}
+function arrCanvas(a,w,h){const c=canvasOf(w,h),x=c.getContext('2d'),d=x.createImageData(w,h);
+ for(let i=0;i<a.length;i++){const v=Math.max(0,Math.min(255,Math.round(a[i]*255)));d.data[i*4]=d.data[i*4+1]=d.data[i*4+2]=v;d.data[i*4+3]=255}x.putImageData(d,0,0);return c}
+function boxBlur(a,w,h,r){if(r<1)return a.slice();const t=new Float32Array(w*h),o=new Float32Array(w*h),n=2*r+1;
+ for(let y=0;y<h;y++){const row=y*w;let s=0;for(let x=-r;x<=r;x++)s+=a[row+Math.min(w-1,Math.max(0,x))];
+  for(let x=0;x<w;x++){t[row+x]=s/n;s+=a[row+Math.min(w-1,x+r+1)]-a[row+Math.max(0,x-r)]}}
+ for(let x=0;x<w;x++){let s=0;for(let y=-r;y<=r;y++)s+=t[Math.min(h-1,Math.max(0,y))*w+x];
+  for(let y=0;y<h;y++){o[y*w+x]=s/n;s+=t[Math.min(h-1,y+r+1)*w+x]-t[Math.max(0,y-r)*w+x]}}
+ return o}
+// push-pull fill: invalid pixels take values spread in from valid neighbours
+function fill(v,m,w,h){const P=[],M=[],Ws=[],Hs=[];let p=new Float32Array(w*h),mm=Float32Array.from(m);for(let i=0;i<p.length;i++)p[i]=v[i]*m[i];
+ let cw=w,ch=h;P.push(p);M.push(mm);Ws.push(cw);Hs.push(ch);
+ while(cw>1||ch>1){const nw=Math.max(1,Math.ceil(cw/2)),nh=Math.max(1,Math.ceil(ch/2)),np=new Float32Array(nw*nh),nm=new Float32Array(nw*nh);
+  for(let y=0;y<nh;y++)for(let x=0;x<nw;x++){let sp=0,sm=0;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const j=Math.min(ch-1,y*2+dy)*cw+Math.min(cw-1,x*2+dx);sp+=p[j];sm+=mm[j]}np[y*nw+x]=sp/4;nm[y*nw+x]=sm/4}
+  p=np;mm=nm;cw=nw;ch=nh;P.push(p);M.push(mm);Ws.push(cw);Hs.push(ch)}
+ const L=P.length-1;let F=new Float32Array([M[L][0]>0?P[L][0]/M[L][0]:.5]);
+ for(let l=L-1;l>=0;l--){const w0=Ws[l],h0=Hs[l],w1=Ws[l+1],h1=Hs[l+1],pl=P[l],ml=M[l],nf=new Float32Array(w0*h0);
+  for(let y=0;y<h0;y++)for(let x=0;x<w0;x++){const i=y*w0+x,up=F[Math.min(h1-1,y>>1)*w1+Math.min(w1-1,x>>1)];nf[i]=pl[i]+(1-ml[i])*up}F=nf}
+ return F}
+
+// ---- build the layers
 function applyPhoto(src){const sw=src.naturalWidth||src.width,shh=src.naturalHeight||src.height,s=Math.min(1,MAX/Math.max(sw,shh));
- photoW=Math.round(sw*s);photoH=Math.round(shh*s);imgAspect=photoW/photoH;if(ok)upload(0,texC,toCanvas(src,photoW,photoH))}
-function applyDepth(){if(!ok||!photoW)return;upload(1,texD,blurDepth(rawDepth||guessDepth(photoW,photoH),photoW,photoH,+$('sm').value))}
+ photoW=Math.round(sw*s);photoH=Math.round(shh*s);imgAspect=photoW/photoH;if(ok)upload(texC,toCanvas(src,photoW,photoH))}
+function rebuild(){if(!ok||!photoW)return;const sm=+$('sm').value;$('useL').disabled=!plate;layered=!!plate&&$('useL').checked;
+ if(!layered){upload(texD1,blurDepth(depthImg||guessDepth(photoW,photoH),photoW,photoH,sm));return}
+ const w=Math.min(WORK,photoW),h=Math.max(1,Math.round(w/imgAspect)),n=w*h,a=pixels(photo,w,h),b=pixels(plate,w,h),thr=+$('thr').value;
+ const m0=new Float32Array(n);for(let i=0;i<n;i++){const j=i*4;m0[i]=(Math.abs(a[j]-b[j])+Math.abs(a[j+1]-b[j+1])+Math.abs(a[j+2]-b[j+2]))/3>thr?1:0}
+ const mb=boxBlur(m0,w,h,Math.max(1,Math.round(w*.012))),m1=new Float32Array(n);let cnt=0;for(let i=0;i<n;i++){m1[i]=mb[i]>.5?1:0;cnt+=m1[i]}
+ const alpha=boxBlur(m1,w,h,Math.max(1,Math.round(w*.003)));
+ const d=gray(depthImg||guessDepth(photoW,photoH),w,h),g=boxBlur(m1,w,h,Math.max(1,Math.round(w*.01)));
+ const vb=new Float32Array(n),vf=new Float32Array(n);for(let i=0;i<n;i++){vb[i]=g[i]<.02?1:0;vf[i]=g[i]>.98?1:0}
+ let dbg=bgDepthImg?gray(bgDepthImg,w,h):fill(d,vb,w,h),dfg=fill(d,vf,w,h);
+ if(!bgDepthImg){const s2=boxBlur(dbg,w,h,Math.max(1,Math.round(w*.02)));for(let i=0;i<n;i++)if(!vb[i])dbg[i]=s2[i]}
+ const sr=Math.round(w*.003*sm);if(sr>0){dbg=boxBlur(dbg,w,h,sr);dfg=boxBlur(dfg,w,h,sr)}
+ upload(texDbg,arrCanvas(dbg,w,h));upload(texDfg,arrCanvas(dfg,w,h));upload(texM,arrCanvas(alpha,w,h));
+ const pct=cnt/n*100;
+ say(pct<.3?'The photo and plate look identical, so no subject was found. Check the plate is the erased copy, or lower Cutout.':pct>60?'Most of the picture differs from the plate. It may be cropped or re-edited; try raising Cutout.':`Layers ready: the subject covers ${pct.toFixed(0)}% of the frame.`)}
+let pend=0;const soon=()=>{cancelAnimationFrame(pend);pend=requestAnimationFrame(rebuild)};
 function loadFile(file){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('That file could not be read as an image.'));im.src=URL.createObjectURL(file)})}
 
-// sample scene: colour and depth drawn from the same shapes
-function makeDemo(){const W=1200,H=1200,C=canvasOf(W,H),D=canvasOf(W,H),c=C.getContext('2d'),d=D.getContext('2d');
+// ---- sample: a landscape, with a signpost and shrub that can be erased for the plate
+function makeDemo(hero){const W=1200,H=1200,C=canvasOf(W,H),D=canvasOf(W,H),c=C.getContext('2d'),d=D.getContext('2d');
  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
  let g=c.createLinearGradient(0,0,0,H*.62);g.addColorStop(0,'#1d3b5a');g.addColorStop(1,'#f0b27a');c.fillStyle=g;c.fillRect(0,0,W,H);
  d.fillStyle='#000';d.fillRect(0,0,W,H);
  c.fillStyle='#ffe2a8';c.beginPath();c.arc(W*.68,H*.4,70,0,7);c.fill();
- const both=(draw,cf,df)=>{for(const[x,f]of[[c,cf],[d,df]]){x.fillStyle=f;x.beginPath();draw(x);x.fill()}};
+ const both=(dr,cf,df)=>{for(const[x,f]of[[c,cf],[d,df]]){x.fillStyle=f;x.beginPath();dr(x);x.fill()}};
  const ridge=(y0,amp,fr,cf,df)=>{const pts=[];for(let x=0;x<=W;x+=20)pts.push([x,y0-amp*(Math.sin(x*fr+y0)*.6+Math.sin(x*fr*2.3+1)*.3+rnd()*.08)]);
   both(x=>{x.moveTo(0,H);for(const[px,py]of pts)x.lineTo(px,py);x.lineTo(W,H);x.closePath()},cf,df)};
- ridge(H*.52,130,.006,'#6b5a7a','#262626');
- ridge(H*.62,85,.01,'#3f4a63','#474747');
+ ridge(H*.52,130,.006,'#6b5a7a','#262626');ridge(H*.62,85,.01,'#3f4a63','#474747');
  const gd=d.createLinearGradient(0,H*.68,0,H);gd.addColorStop(0,'#6a6a6a');gd.addColorStop(1,'#c4c4c4');
- const gc=c.createLinearGradient(0,H*.68,0,H);gc.addColorStop(0,'#2e4a45');gc.addColorStop(1,'#1d302b');
- ridge(H*.72,50,.015,gc,gd);
- const trees=[];for(let i=0;i<16;i++)trees.push([rnd()*W,H*.76+rnd()*H*.2]);trees.sort((a,b)=>a[1]-b[1]);
- for(const[tx,ty]of trees){const s=(ty-H*.6)/(H*.4),h=120+s*280,w=h*.38,dv=Math.round(110+s*130);
-  both(x=>{x.moveTo(tx,ty-h);x.lineTo(tx+w/2,ty);x.lineTo(tx-w/2,ty);x.closePath();x.rect(tx-w*.06,ty-2,w*.12,h*.12)},`hsl(${150+s*20} 35% ${24-s*9}%)`,`rgb(${dv},${dv},${dv})`)}
+ const gc=c.createLinearGradient(0,H*.68,0,H);gc.addColorStop(0,'#2e4a45');gc.addColorStop(1,'#1d302b');ridge(H*.72,50,.015,gc,gd);
+ const trees=[];for(let i=0;i<14;i++)trees.push([rnd()*W,H*.76+rnd()*H*.2]);trees.sort((a,b)=>a[1]-b[1]);
+ for(const[tx,ty]of trees){const s=(ty-H*.6)/(H*.4),h=120+s*260,w=h*.38,dv=Math.round(110+s*130);
+  both(x=>{x.moveTo(tx,ty-h);x.lineTo(tx+w/2,ty);x.lineTo(tx-w/2,ty);x.closePath();x.rect(tx-w*.06,ty-2,w*.12,h*.12)},`hsl(${150+s*20} 35% ${22-s*8}%)`,`rgb(${dv},${dv},${dv})`)}
  const fgc=c.createLinearGradient(0,H*.82,0,H);fgc.addColorStop(0,'#2b3b22');fgc.addColorStop(1,'#141a10');
  const fgd=d.createLinearGradient(0,H*.82,0,H);fgd.addColorStop(0,'#d8d8d8');fgd.addColorStop(1,'#fff');
  both(x=>{x.moveTo(0,H);x.lineTo(0,H*.88);x.quadraticCurveTo(W*.3,H*.82,W*.55,H*.93);x.quadraticCurveTo(W*.8,H,W,H*.9);x.lineTo(W,H);x.closePath()},fgc,fgd);
+ if(hero){const hx=W*.3;
+  both(x=>x.rect(hx-20,H*.5,40,H*.5),'#5a4030','#f4f4f4');
+  both(x=>x.rect(hx-160,H*.5,320,130),'#c9a36b','#f8f8f8');
+  c.fillStyle='#a88452';for(let i=1;i<4;i++)c.fillRect(hx-160,H*.5+i*32,320,5);
+  c.fillStyle='#6b4e33';for(const ox of[-140,128])c.fillRect(hx+ox,H*.5+10,12,12);
+  both(x=>{x.arc(W*.8,H*1.0,190,Math.PI,0);x.closePath()},'#3f6b3a','#fcfcfc');
+  c.fillStyle='#5c8a4c';for(let i=0;i<40;i++){c.beginPath();c.arc(W*.8+(rnd()-.5)*300,H*.92+rnd()*H*.08,8+rnd()*10,0,7);c.fill()}}
  return{C,D}}
-function loadDemo(){const s=makeDemo();applyPhoto(s.C);rawDepth=s.D;$('inv').checked=false;applyDepth();say('Sample scene loaded. Drag across the picture, or load your own photo.')}
+function loadDemo(){const a=makeDemo(true),b=makeDemo(false);photo=a.C;depthImg=a.D;plate=b.C;bgDepthImg=b.D;
+ applyPhoto(photo);if(ok)upload(texP,toCanvas(plate,photoW,photoH));$('inv').checked=false;$('useL').checked=true;rebuild();
+ say('Sample loaded with layers. Drag across it, then untick Use layers to compare.')}
 
-// sizing and drawing
+// ---- drawing
 function resize(){const dpr=Math.min(2,devicePixelRatio||1),r=st.getBoundingClientRect();cv.width=Math.max(1,Math.round(r.width*dpr));cv.height=Math.max(1,Math.round(r.height*dpr))}
 const ro=new ResizeObserver(resize);ro.observe(st);
 function frame(now){requestAnimationFrame(frame);
@@ -180,18 +242,20 @@ function frame(now){requestAnimationFrame(frame);
  const ca=cv.width/cv.height,k=+$('k').value;
  gl.uniform2f(U.uH,head.x,head.y);gl.uniform2fv(U.uFit,ca>imgAspect?[1,imgAspect/ca]:[ca/imgAspect,1]);
  gl.uniform1f(U.uK,k);gl.uniform1f(U.uF,+$('fo').value);gl.uniform1f(U.uInv,$('inv').checked?1:0);
- gl.uniform1f(U.uZ,1/(1+2.4*k));gl.uniform1f(U.uShow,$('showD').checked?1:0);
- gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+ gl.uniform1f(U.uZ,1/(1+2.4*k));gl.uniform1f(U.uShow,$('showD').checked?1:0);gl.uniform1f(U.uTint,$('showCut').checked?1:0);
+ if(layered){bind(0,texP);bind(1,texDbg);gl.uniform1f(U.uMode,1);gl.disable(gl.BLEND);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  bind(0,texC);bind(1,texDfg);bind(2,texM);gl.uniform1f(U.uMode,2);gl.enable(gl.BLEND);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disable(gl.BLEND)}
+ else{bind(0,texC);bind(1,texD1);gl.uniform1f(U.uMode,0);gl.disable(gl.BLEND);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}}
 
-// drag
+// ---- drag
 function point(e){const r=cv.getBoundingClientRect();target.x=clamp((e.clientX-r.left)/r.width*2-1);target.y=clamp(-((e.clientY-r.top)/r.height*2-1))}
 cv.addEventListener('pointerdown',e=>{if(mode!=='drag')return;dragging=true;try{cv.setPointerCapture(e.pointerId)}catch(_){}point(e)});
 cv.addEventListener('pointermove',e=>{if(dragging)point(e)});
 const up=()=>{dragging=false};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 
-// modes
+// ---- modes and head tracking
 const btns={drag:$('mDrag'),orbit:$('mOrbit'),head:$('mHead')};
-const notes={drag:'Drag on the picture to move your viewpoint. It eases back when you let go.',orbit:'The viewpoint circles on its own, hands free.',head:'Move your head side to side and up and down, about an arm’s length from the screen.'};
+const notes={drag:'Drag on the picture to move your viewpoint. It eases back when you let go.',orbit:'The viewpoint circles on its own, hands free.',head:'Move your head side to side and up and down, about an arm’s length from the screen. Try it with one eye closed.'};
 let stream=null,lm=null,camLoop=0,calib={x:0,y:0};const raw={x:0,y:0};
 function stopCam(){cancelAnimationFrame(camLoop);if(stream){for(const t of stream.getTracks())t.stop();stream=null}video.style.display='none'}
 function setMode(m){mode=m;for(const n in btns)btns[n].setAttribute('aria-pressed',String(n===m));$('modeNote').textContent=notes[m];$('recal').style.display=m==='head'?'':'none';if(m!=='head')stopCam();target.x=target.y=0}
@@ -202,7 +266,7 @@ $('recal').addEventListener('click',()=>{calib={x:raw.x,y:raw.y}});
 async function startHead(){
  if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){say('This browser offers no camera access here. Drag and Orbit still work.');return}
  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480},audio:false})}
- catch(err){stream=null;say('The camera is blocked in this viewer. Head tracking needs the page opened from its own https address (see below). Drag and Orbit work here.');return}
+ catch(err){stream=null;say('The camera is blocked in this viewer. Head tracking needs the page opened from its own https address. Drag and Orbit work here.');return}
  setMode('head');video.srcObject=stream;video.style.display='block';
  try{await video.play()}catch(_){}
  say('Loading the face tracker…');
@@ -219,16 +283,21 @@ async function startHead(){
   target.x=clamp((raw.x-calib.x)*2.6);target.y=clamp((raw.y-calib.y)*2.6)};
  loop()}
 
-// files and controls
-$('fPhoto').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
- try{const im=await loadFile(f);applyPhoto(im);rawDepth=null;applyDepth();say('Photo loaded. Depth is a rough guess until you add a depth map.')}catch(err){say(err.message)}});
-$('fDepth').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
- try{const im=await loadFile(f);rawDepth=im;applyDepth();const da=im.naturalWidth/im.naturalHeight;
-  say(Math.abs(da-imgAspect)/imgAspect>.03?'Depth map loaded, but its shape differs from the photo, so it is stretched to fit. Use the map made from this exact photo.':'Depth map loaded. Adjust Depth and Focus to taste.')}catch(err){say(err.message)}});
+// ---- files and controls
+$('fPhoto').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f||!ok)return;
+ try{photo=await loadFile(f);depthImg=null;plate=null;bgDepthImg=null;$('useL').checked=false;applyPhoto(photo);rebuild();say('Photo loaded. Depth is a rough guess until you add a depth map.')}catch(err){say(err.message)}});
+$('fDepth').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f||!ok)return;
+ try{if(!photo){say('Load the photo first.');return}depthImg=await loadFile(f);rebuild();
+  if(!layered)say(Math.abs(depthImg.naturalWidth/depthImg.naturalHeight-imgAspect)/imgAspect>.03?'Depth map loaded, but its shape differs from the photo. Use the map made from this exact photo.':'Depth map loaded. Adjust Depth and Focus to taste.')}catch(err){say(err.message)}});
+$('fPlate').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f||!ok)return;
+ try{if(!photo){say('Load the original photo first, then its erased copy as the plate.');return}plate=await loadFile(f);upload(texP,toCanvas(plate,photoW,photoH));$('useL').checked=true;rebuild();
+  if(Math.abs(plate.naturalWidth/plate.naturalHeight-imgAspect)/imgAspect>.03)say('The plate’s shape differs from the photo, so the cutout will be off. Erase the subject without cropping.')}catch(err){say(err.message)}});
+$('fBgD').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f||!ok)return;
+ try{if(!plate){say('Load the background plate first.');return}bgDepthImg=await loadFile(f);rebuild()}catch(err){say(err.message)}});
 $('demo').addEventListener('click',loadDemo);
-for(const[i,o,fmt]of[['k','kO',v=>(v*100).toFixed(1)],['fo','foO',v=>Math.round(v*100)+'%'],['sm','smO',v=>String(v)]]){
- const u=()=>{$(o).textContent=fmt(+$(i).value)};$(i).addEventListener('input',u);u()}
-$('sm').addEventListener('input',applyDepth);
+$('useL').addEventListener('change',rebuild);
+for(const[i,o,fmt,fn]of[['k','kO',v=>(v*100).toFixed(1),null],['fo','foO',v=>Math.round(v*100)+'%',null],['sm','smO',v=>String(v),soon],['thr','thrO',v=>String(v),soon]]){
+ const u=()=>{$(o).textContent=fmt(+$(i).value)};$(i).addEventListener('input',()=>{u();if(fn)fn()});u()}
 
 resize();if(ok)loadDemo();requestAnimationFrame(frame);
 }
